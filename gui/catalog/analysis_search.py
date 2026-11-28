@@ -5,10 +5,10 @@ import threading
 from pathlib import Path
 import chess
 import chess.pgn
-import customtkinter as ctk
 from core.chess_engine import ChessEngine
 from core.constants import THEME
 from core.db_backend import USE_DUCKDB, connect_db, table_exists
+from .analysis_comparison import ComparisonWindowController
 
 # Opening to early middlegame scan cap (in plies / half-moves; 50 plies = 25 full moves)
 MAX_SCAN_PLIES = 50
@@ -16,6 +16,8 @@ MAX_SCAN_PLIES = 50
 MOVE_WINDOW_PLIES = 10
 # Engine evaluation depth for ranking Move 2 occurrences
 ENGINE_RANK_DEPTH = 15
+# Default rating ceiling when entry_search_rating is present
+DEFAULT_RATING_THRESHOLD = 1900
 
 
 def _strip_move_prefix(move_str: str) -> str:
@@ -30,11 +32,68 @@ def _normalize_san(move_str: str) -> str:
     return s.rstrip("+!?#").lower()
 
 
+def _clean_move_input(raw_val: str, placeholder: str) -> str:
+    cleaned = _strip_move_prefix(raw_val)
+    if not cleaned:
+        return ""
+    if placeholder and cleaned.lower() == placeholder.strip().lower():
+        return ""
+    return cleaned
+
+
+def _parse_rating_threshold(raw_val) -> int | None:
+    if raw_val is None or raw_val == "":
+        return None
+    if isinstance(raw_val, bool):
+        return None
+    if isinstance(raw_val, (int, float)):
+        val = int(raw_val)
+        return val if val > 0 else None
+    s = str(raw_val).strip()
+    if not s or s.lower() in {"rating", "elo", "any", "all"}:
+        return None
+    match = re.search(r"\d+", s)
+    if not match:
+        return None
+    val = int(match.group(0))
+    return val if val > 0 else None
+
+
+def _parse_elo_value(raw_elo) -> int | None:
+    if raw_elo is None or raw_elo == "":
+        return None
+    if isinstance(raw_elo, bool):
+        return None
+    if isinstance(raw_elo, (int, float)):
+        val = int(raw_elo)
+        return val if val > 0 else None
+    s = str(raw_elo).strip()
+    if not s or s in {"?", "-", "0"}:
+        return None
+    match = re.search(r"\d+", s)
+    if not match:
+        return None
+    val = int(match.group(0))
+    return val if val > 0 else None
+
+
+def _matches_rating_filter(headers: dict, max_rating: int | None) -> bool:
+    """
+    Returns True if max_rating is None or at least one player has a known Elo below max_rating.
+    If neither player has a valid numeric Elo, returns False when a rating filter is active.
+    """
+    if max_rating is None:
+        return True
+    h = headers or {}
+    w_elo = _parse_elo_value(h.get("WhiteElo"))
+    b_elo = _parse_elo_value(h.get("BlackElo"))
+    known_elos = [e for e in (w_elo, b_elo) if e is not None]
+    if not known_elos:
+        return False
+    return any(elo < max_rating for elo in known_elos)
+
+
 def _tokenize_pgn_moves_fast(pgn_text: str, max_plies: int = MAX_SCAN_PLIES) -> list[str]:
-    """
-    Fast text-based move extractor without full board/SAN conversion.
-    Strips headers, comments, variations, NAGs, move numbers, and result tokens.
-    """
     if not pgn_text:
         return []
 
@@ -55,8 +114,8 @@ def _tokenize_pgn_moves_fast(pgn_text: str, max_plies: int = MAX_SCAN_PLIES) -> 
         cleaned = _normalize_san(tok)
         if cleaned and cleaned not in {"1-0", "0-1", "1/2-1/2", "*"}:
             moves.append(cleaned)
-            if len(moves) >= max_plies:
-                break
+        if len(moves) >= max_plies:
+            break
     return moves
 
 
@@ -67,9 +126,7 @@ def _matching_move2_indices(
     window_plies: int = MOVE_WINDOW_PLIES,
 ) -> list[int]:
     """
-    Prioritizes Move 2 (the better move) and returns ply indices of Move 2
-    occurrences that have Move 1 within +/- window_plies half-moves.
-    If Move 1 is empty, returns all Move 2 indices.
+    Matches Move 2 and Move 1 strictly on the same side (White = even ply, Black = odd ply).
     """
     m1 = _normalize_san(move1)
     m2 = _normalize_san(move2)
@@ -95,7 +152,8 @@ def _matching_move2_indices(
 
     valid_m2 = []
     for i2 in move2_positions:
-        if any(abs(i1 - i2) <= window_plies for i1 in move1_positions):
+        side = i2 % 2
+        if any((i1 % 2) == side and abs(i1 - i2) <= window_plies for i1 in move1_positions):
             valid_m2.append(i2)
     return valid_m2
 
@@ -135,6 +193,51 @@ def _parse_eval_to_float(raw_eval) -> float | None:
 
 class AnalysisSearchMixin:
     """Mixin class for game loading into analysis and two-move search."""
+
+    def _get_comparison_controller(self) -> ComparisonWindowController:
+        ctrl = getattr(self, "_comparison_controller", None)
+        if ctrl is None:
+            ctrl = ComparisonWindowController(self)
+            self._comparison_controller = ctrl
+        return ctrl
+
+    def _get_rating_filter_value(self) -> int | None:
+        entry = getattr(self, "entry_search_rating", None)
+        if entry is None:
+            return None
+        try:
+            raw = entry.get()
+        except Exception:
+            return None
+        parsed = _parse_rating_threshold(raw)
+        if parsed is not None:
+            return parsed
+        cleaned = (raw or "").strip()
+        if not cleaned:
+            return DEFAULT_RATING_THRESHOLD
+        return None
+
+    def _get_searched_game_current_ply(self) -> int:
+        node = getattr(self, "board_node", None) or getattr(self, "current_node", None)
+        ply = 0
+        while node is not None and getattr(node, "parent", None) is not None:
+            ply += 1
+            node = node.parent
+        return ply
+
+    def _find_first_move2_before_ply(self, move2: str) -> int | None:
+        m2_norm = _normalize_san(move2)
+        if not m2_norm:
+            return None
+        active_game = getattr(self, "current_game", None) or getattr(self, "active_game", None)
+        if active_game is None:
+            return None
+        root = active_game.root() if hasattr(active_game, "root") and callable(active_game.root) else active_game
+        moves = _tokenize_pgn_moves_fast(str(root), max_plies=MAX_SCAN_PLIES)
+        for idx, m in enumerate(moves):
+            if m == m2_norm:
+                return idx
+        return None
 
     def get_active_tracker_move_notation(self) -> str:
         node = getattr(self, "board_node", None) or getattr(self, "current_node", None)
@@ -203,9 +306,9 @@ class AnalysisSearchMixin:
             entry.delete(0, "end")
             if target_text:
                 entry.insert(0, target_text)
-                entry.configure(
-                    text_color=placeholder_color if target_text == "Move 1" else normal_color
-                )
+            entry.configure(
+                text_color=placeholder_color if target_text == "Move 1" else normal_color
+            )
             self._last_auto_move1 = target_text
             self._move1_user_edited = False
 
@@ -296,11 +399,17 @@ class AnalysisSearchMixin:
         seen_signatures = set()
 
         def _add_candidate(eco, opening, variation, white, black, game_index, headers, pgn_text, game_obj, moves):
-            eco_val = (eco or (headers or {}).get("ECO") or "A00").strip() or "A00"
-            opening_val = (opening or (headers or {}).get("Opening") or "Unknown Opening").strip() or "Unknown Opening"
-            variation_val = (variation or (headers or {}).get("Variation") or "Main Line").strip() or "Main Line"
-            white_val = white or (headers or {}).get("White", "Unknown")
-            black_val = black or (headers or {}).get("Black", "Unknown")
+            merged_headers = dict(headers or {})
+            if white and not merged_headers.get("White"):
+                merged_headers["White"] = white
+            if black and not merged_headers.get("Black"):
+                merged_headers["Black"] = black
+
+            eco_val = (eco or merged_headers.get("ECO") or "A00").strip() or "A00"
+            opening_val = (opening or merged_headers.get("Opening") or "Unknown Opening").strip() or "Unknown Opening"
+            variation_val = (variation or merged_headers.get("Variation") or "Main Line").strip() or "Main Line"
+            white_val = white or merged_headers.get("White", "Unknown")
+            black_val = black or merged_headers.get("Black", "Unknown")
             sig = (eco_val, opening_val, variation_val, white_val, black_val, tuple(moves))
             if sig in seen_signatures:
                 return
@@ -312,7 +421,7 @@ class AnalysisSearchMixin:
                 "white": white_val,
                 "black": black_val,
                 "game_index": game_index,
-                "headers": headers or {},
+                "headers": merged_headers,
                 "pgn_text": pgn_text or "",
                 "game_object": game_obj,
                 "moves": moves,
@@ -349,8 +458,8 @@ class AnalysisSearchMixin:
             if hasattr(state, "catalog_state") and isinstance(state.catalog_state, dict):
                 for g in (state.catalog_state.get("active_games") or []):
                     in_memory_games.append(g)
-            for g in (getattr(state, "all_games", None) or []):
-                in_memory_games.append(g)
+                for g in (getattr(state, "all_games", None) or []):
+                    in_memory_games.append(g)
         except Exception:
             pass
 
@@ -441,11 +550,11 @@ class AnalysisSearchMixin:
 
         score = _parse_eval_to_float(raw_val)
         if score is not None:
-            # Normalize relative to White so highest evaluation sorts consistently
             if board.turn == chess.BLACK:
                 score = -score
             cache[fen_key] = score
-        return score
+            return score
+        return None
 
     def _score_record_move2_at_depth(
         self,
@@ -475,7 +584,6 @@ class AnalysisSearchMixin:
                 break
 
             san_norm = _normalize_san(board.san(mv))
-            board.push(mv)
 
             if not m2_norm or (san_norm == m2_norm and (not target_set or ply_idx in target_set)):
                 score = self._eval_position_at_depth(engine, board, depth, cache)
@@ -483,6 +591,7 @@ class AnalysisSearchMixin:
                     if best_score is None or score > best_score:
                         best_score = score
 
+            board.push(mv)
             ply_idx += 1
 
         return best_score
@@ -509,9 +618,11 @@ class AnalysisSearchMixin:
             sorted_grouped[eco_code] = sorted_openings
         return sorted_grouped
 
-    def _query_two_move_search_games(self, move1: str, move2: str):
+    def _query_two_move_search_games(self, move1: str, move2: str, max_rating: int | None = None):
         grouped = {}
         for cand in self._collect_candidate_games():
+            if not _matches_rating_filter(cand.get("headers"), max_rating):
+                continue
             matched_indices = _matching_move2_indices(cand["moves"], move1, move2)
             if not _matches_move2_priority_window(cand["moves"], move1, move2):
                 continue
@@ -545,6 +656,7 @@ class AnalysisSearchMixin:
             for rec in games
         ]
         if not all_records or not _normalize_san(move2):
+            self.after(0, lambda g=gen_token: self._apply_final_ranked_order(g, grouped, ""))
             return
 
         def worker_fn():
@@ -569,13 +681,16 @@ class AnalysisSearchMixin:
                     )
                     rec["move2_eval"] = score
 
-                    if idx % 5 == 0 or idx == len(all_records):
-                        sorted_copy = self._sort_grouped_by_eval(grouped)
-                        status_txt = f"Engine depth {depth}: scored {idx}/{len(all_records)} games"
-                        self.after(
-                            0,
-                            lambda g=gen_token, sg=sorted_copy, st=status_txt: self._apply_ranked_update(g, move1, move2, sg, st),
-                        )
+                    if idx % 10 == 0:
+                        status_txt = f"Depth {depth}: {idx}/{len(all_records)}"
+                        self.after(0, lambda g=gen_token, st=status_txt: self._apply_status_only(g, st))
+
+                if getattr(self, "_rank_search_gen", gen_token) == gen_token:
+                    sorted_grouped = self._sort_grouped_by_eval(grouped)
+                    self.after(
+                        0,
+                        lambda g=gen_token, sg=sorted_grouped: self._apply_final_ranked_order(g, sg, ""),
+                    )
             except Exception as e:
                 print(f"[TWO-MOVE ENGINE RANK ERROR] {e}")
             finally:
@@ -587,186 +702,45 @@ class AnalysisSearchMixin:
 
         threading.Thread(target=worker_fn, daemon=True).start()
 
-    def _apply_ranked_update(self, gen_token: int, move1: str, move2: str, sorted_grouped: dict, status_text: str):
+    def _apply_status_only(self, gen_token: int, status_text: str):
         if getattr(self, "_rank_search_gen", gen_token) != gen_token:
             return
-        win = getattr(self, "_two_move_search_win", None)
-        if win is None:
+        ctrl = self._get_comparison_controller()
+        ctrl.set_status(status_text)
+
+    def _apply_final_ranked_order(self, gen_token: int, sorted_grouped: dict, status_text: str):
+        if getattr(self, "_rank_search_gen", gen_token) != gen_token:
+            return
+        ctrl = self._get_comparison_controller()
+        if ctrl.win is None:
             return
         try:
-            if not win.winfo_exists():
+            if not ctrl.win.winfo_exists():
                 return
         except Exception:
             return
-        self._render_two_move_search_popup(move1, move2, sorted_grouped, status_text=status_text)
+        raw_m2 = self.entry_search_move2.get() if hasattr(self, "entry_search_move2") else ""
+        move2 = _clean_move_input(raw_m2, "Move 2")
+        searched_ply = self._find_first_move2_before_ply(move2)
+        ctrl.render(sorted_grouped, status_text=status_text, searched_before_ply=searched_ply)
 
-    def _load_search_game_record(self, record: dict):
-        if not record:
-            return
-        game_obj = self._ensure_game_object(record)
-        if game_obj is None:
-            return
+    def run_two_move_search(self):
+        raw_m1 = self.entry_search_move1.get() if hasattr(self, "entry_search_move1") else ""
+        raw_m2 = self.entry_search_move2.get() if hasattr(self, "entry_search_move2") else ""
+        move1 = _clean_move_input(raw_m1, "Move 1")
+        move2 = _clean_move_input(raw_m2, "Move 2")
+        max_rating = self._get_rating_filter_value()
 
-        self.current_game = game_obj
-        self.active_game = game_obj
-        self._last_tracked_node = None
-
-        if hasattr(self, "load_game") and callable(self.load_game):
-            self.load_game(game_obj)
-        else:
-            self._safe_load_game(game_obj, category_source="catalog")
-
-    def _get_or_create_search_results_window(self, move1: str, move2: str):
-        win = getattr(self, "_two_move_search_win", None)
-        if win is not None:
-            try:
-                if win.winfo_exists():
-                    win.title(f"Search Results: {move1 or '*'} / {move2 or '*'}")
-                    win.deiconify()
-                    win.lift()
-                    win.focus_force()
-                    return win, getattr(self, "_two_move_search_scroll", None)
-            except Exception:
-                pass
-
-        win = ctk.CTkToplevel(self)
-        win.title(f"Search Results: {move1 or '*'} / {move2 or '*'}")
-        win.geometry("540x580")
-        win.configure(fg_color=THEME.get("bg_panel"))
-        win.grid_rowconfigure(0, weight=1)
-        win.grid_columnconfigure(0, weight=1)
-
-        scroll = ctk.CTkScrollableFrame(
-            win,
-            fg_color=THEME.get("bg_surface"),
-            corner_radius=6,
-        )
-        scroll.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        scroll.grid_columnconfigure(0, weight=1)
-
-        self._two_move_search_win = win
-        self._two_move_search_scroll = scroll
-        win.lift()
-        win.focus_force()
-        return win, scroll
-
-    def _render_two_move_search_popup(self, move1: str, move2: str, grouped: dict, status_text: str = ""):
-        _, results_scroll = self._get_or_create_search_results_window(move1, move2)
-        if results_scroll is None:
-            return
-
-        for widget in results_scroll.winfo_children():
-            widget.destroy()
-
+        ctrl = self._get_comparison_controller()
+        ctrl.selected_record = None
+        grouped = self._query_two_move_search_games(move1, move2, max_rating=max_rating)
         total_games = sum(
             len(games)
             for openings_map in grouped.values()
             for vars_map in openings_map.values()
             for games in vars_map.values()
         )
-
-        header_msg = f"Search: {move1 or '*'} / {move2 or '*'} ({total_games})"
-        if status_text:
-            header_msg = f"{header_msg} — {status_text}"
-
-        ctk.CTkLabel(
-            results_scroll,
-            text=header_msg,
-            anchor="w",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=THEME.get("text_primary"),
-        ).pack(fill="x", padx=6, pady=(4, 8))
-
-        if not grouped:
-            ctk.CTkLabel(
-                results_scroll,
-                text="No matching games found.",
-                anchor="w",
-                font=ctk.CTkFont(size=11),
-                text_color=THEME.get("text_primary"),
-            ).pack(fill="x", padx=6, pady=8)
-            return
-
-        for eco_code in sorted(grouped.keys()):
-            openings_map = grouped[eco_code]
-            eco_total = sum(
-                len(games)
-                for vars_map in openings_map.values()
-                for games in vars_map.values()
-            )
-
-            eco_frame = ctk.CTkFrame(
-                results_scroll,
-                fg_color=THEME.get("bg_panel"),
-                border_color=THEME.get("border_ring", THEME.get("bg_surface")),
-                border_width=1,
-                corner_radius=6,
-            )
-            eco_frame.pack(fill="x", padx=4, pady=4)
-            eco_frame.grid_columnconfigure(0, weight=1)
-
-            ctk.CTkLabel(
-                eco_frame,
-                text=f"ECO {eco_code} ({eco_total})",
-                anchor="w",
-                font=ctk.CTkFont(size=11, weight="bold"),
-                text_color=THEME.get("text_primary"),
-            ).grid(row=0, column=0, sticky="ew", padx=8, pady=(4, 2))
-
-            next_eco_row = 1
-            for opening_name in sorted(openings_map.keys()):
-                vars_map = openings_map[opening_name]
-                op_total = sum(len(games) for games in vars_map.values())
-
-                op_frame = ctk.CTkFrame(
-                    eco_frame,
-                    fg_color=THEME.get("bg_surface"),
-                    corner_radius=6,
-                )
-                op_frame.grid(row=next_eco_row, column=0, sticky="ew", padx=8, pady=3)
-                op_frame.grid_columnconfigure(0, weight=1)
-                next_eco_row += 1
-
-                ctk.CTkLabel(
-                    op_frame,
-                    text=f"{opening_name} ({op_total})",
-                    anchor="w",
-                    font=ctk.CTkFont(size=11, weight="bold"),
-                    text_color=THEME.get("text_primary"),
-                ).grid(row=0, column=0, sticky="ew", padx=6, pady=(4, 2))
-
-                next_op_row = 1
-                for var_name in sorted(vars_map.keys()):
-                    games = vars_map[var_name]
-
-                    ctk.CTkLabel(
-                        op_frame,
-                        text=f"{var_name} ({len(games)})",
-                        anchor="w",
-                        font=ctk.CTkFont(size=10, weight="bold"),
-                        text_color=THEME.get("text_primary"),
-                    ).grid(row=next_op_row, column=0, sticky="ew", padx=10, pady=(2, 1))
-                    next_op_row += 1
-
-                    for rec in games:
-                        ev = rec.get("move2_eval")
-                        ev_str = f" [{ev:+.2f}]" if isinstance(ev, (int, float)) else " [...]"
-                        ctk.CTkButton(
-                            op_frame,
-                            text=f"{rec['white']} vs {rec['black']}{ev_str}",
-                            anchor="w",
-                            height=22,
-                            font=ctk.CTkFont(size=10),
-                            fg_color=THEME.get("bg_panel"),
-                            hover_color=THEME.get("btn_hover"),
-                            text_color=THEME.get("text_primary"),
-                            command=lambda r=rec: self._load_search_game_record(r),
-                        ).grid(row=next_op_row, column=0, sticky="ew", padx=16, pady=1)
-                        next_op_row += 1
-
-    def run_two_move_search(self):
-        move1 = _strip_move_prefix(self.entry_search_move1.get()) if hasattr(self, "entry_search_move1") else ""
-        move2 = _strip_move_prefix(self.entry_search_move2.get()) if hasattr(self, "entry_search_move2") else ""
-        grouped = self._query_two_move_search_games(move1, move2)
-        self._render_two_move_search_popup(move1, move2, grouped, status_text="Queueing depth 15...")
+        initial_status = f"Depth {ENGINE_RANK_DEPTH} (0/{total_games})" if _normalize_san(move2) and total_games else ""
+        searched_ply = self._find_first_move2_before_ply(move2)
+        ctrl.render(grouped, status_text=initial_status, searched_before_ply=searched_ply)
         self._start_depth_ranking_worker(move1, move2, grouped, depth=ENGINE_RANK_DEPTH)

@@ -65,6 +65,18 @@ class AnalysisLayoutMixin:
                 self.on_last_move()
         return "break"
 
+    def _bind_keys(self, event=None):
+        top = self.winfo_toplevel()
+        top.bind_all("<Key-f>", self._handle_keypress)
+        top.bind_all("<Key-F>", self._handle_keypress)
+        top.bind_all("<Left>", self._handle_left)
+        top.bind_all("<Right>", self._handle_right)
+        top.bind_all("<Up>", self._handle_up)
+        top.bind_all("<Down>", self._handle_down)
+
+        if hasattr(self, "sync_move1_from_tracker"):
+            self.after(150, lambda: self.sync_move1_from_tracker(force=True))
+
     def init_layout(self):
         import gui.app_state as state
 
@@ -209,12 +221,12 @@ class AnalysisLayoutMixin:
                     btn.bind("<Enter>", lambda e, b=btn, m=mode_key, f=frm: on_btn_enter(b, m, f))
                     btn.bind("<Leave>", lambda e, b=btn, m=mode_key, f=frm: on_btn_leave(b, m, f))
 
-                    if mode_key == "review":
-                        self.btn_review, self.frame_review = btn, frm
-                    elif mode_key == "candidates":
-                        self.btn_candidates, self.frame_candidates = btn, frm
-                    elif mode_key == "standard":
-                        self.btn_standard, self.frame_standard = btn, frm
+                if mode_key == "review":
+                    self.btn_review, self.frame_review = btn, frm
+                elif mode_key == "candidates":
+                    self.btn_candidates, self.frame_candidates = btn, frm
+                elif mode_key == "standard":
+                    self.btn_standard, self.frame_standard = btn, frm
 
                 btn.pack(fill="both", expand=True)
                 return btn
@@ -308,7 +320,7 @@ class AnalysisLayoutMixin:
         except Exception:
             pass
 
-        style.layout("Borderless.Treeview", [('Treeview.treearea', {'sticky': 'nswe'})])
+        style.layout("Borderless.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         style.configure(
             "Borderless.Treeview",
             background=THEME["bg_surface"],
@@ -334,8 +346,8 @@ class AnalysisLayoutMixin:
         )
         style.map(
             "Borderless.Treeview.Heading",
-            background=[('active', THEME["bg_panel"]), ('selected', THEME["bg_panel"])],
-            foreground=[('active', THEME["text_primary"]), ('selected', THEME["text_primary"])]
+            background=[("active", THEME["bg_panel"]), ("selected", THEME["bg_panel"])],
+            foreground=[("active", THEME["text_primary"]), ("selected", THEME["text_primary"])]
         )
 
         self.tree_frame = ctk.CTkFrame(self.top_catalog_panel, fg_color="transparent")
@@ -396,19 +408,30 @@ class AnalysisLayoutMixin:
         self.analysis_header_frame = ctk.CTkFrame(self.analysis_container_frame, fg_color="transparent")
         self.analysis_header_frame.pack(fill="x", padx=10, pady=(6, 2))
 
-        self.lbl_analysis_title = ctk.CTkLabel(
-            self.analysis_header_frame, text="Analysis", font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=THEME.get("text_secondary", THEME["text_primary"])
-        )
-        self.lbl_analysis_title.pack(side="left", anchor="w")
-
         self.two_move_search_frame = ctk.CTkFrame(self.analysis_header_frame, fg_color="transparent")
-        self.two_move_search_frame.pack(side="left", padx=(10, 0))
+        self.two_move_search_frame.pack(side="left", anchor="w")
+
+        field_width = 56
+
+        self.entry_search_rating = ctk.CTkEntry(
+            self.two_move_search_frame,
+            placeholder_text="1900",
+            width=field_width,
+            height=20,
+            font=ctk.CTkFont(size=10),
+            fg_color=THEME.get("bg_surface"),
+            text_color=THEME.get("text_primary"),
+            border_color=THEME.get("border_ring", THEME.get("bg_surface")),
+            border_width=1,
+            corner_radius=6,
+        )
+        self.entry_search_rating.insert(0, "1900")
+        self.entry_search_rating.pack(side="left", padx=(0, 4))
 
         self.entry_search_move1 = ctk.CTkEntry(
             self.two_move_search_frame,
             placeholder_text="Move 1",
-            width=88,
+            width=field_width,
             height=20,
             font=ctk.CTkFont(size=10),
             fg_color=THEME.get("bg_surface"),
@@ -422,7 +445,7 @@ class AnalysisLayoutMixin:
         self.entry_search_move2 = ctk.CTkEntry(
             self.two_move_search_frame,
             placeholder_text="Move 2",
-            width=88,
+            width=field_width,
             height=20,
             font=ctk.CTkFont(size=10),
             fg_color=THEME.get("bg_surface"),
@@ -432,6 +455,10 @@ class AnalysisLayoutMixin:
             corner_radius=6,
         )
         self.entry_search_move2.pack(side="left", padx=(0, 4))
+
+        for entry_widget in (self.entry_search_rating, self.entry_search_move1, self.entry_search_move2):
+            entry_widget._entry.configure(insertwidth=0)
+            entry_widget.bind("<Button-1>", lambda e, w=entry_widget: w.focus_set())
 
         self.frame_two_move_search = ctk.CTkFrame(
             self.two_move_search_frame,
@@ -466,6 +493,7 @@ class AnalysisLayoutMixin:
             self._move1_user_edited = True
 
         self.entry_search_move1.bind("<Key>", _on_move1_key)
+        self.entry_search_rating.bind("<Return>", lambda e: self.run_two_move_search())
         self.entry_search_move1.bind("<Return>", lambda e: self.run_two_move_search())
         self.entry_search_move2.bind("<Return>", lambda e: self.run_two_move_search())
 
@@ -521,24 +549,11 @@ class AnalysisLayoutMixin:
         self.pgn_data_text.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.pgn_data_text.insert("end", "[No game selected. Click a game to load its details...]\n")
 
-        def _bind_keys(event=None):
-            top = self.winfo_toplevel()
-            top.bind_all("<Key-f>", self._handle_keypress)
-            top.bind_all("<Key-F>", self._handle_keypress)
-            top.bind_all("<Left>", self._handle_left)
-            top.bind_all("<Right>", self._handle_right)
-            top.bind_all("<Up>", self._handle_up)
-            top.bind_all("<Down>", self._handle_down)
-
-        if hasattr(self, "sync_move1_from_tracker"):
-            self.after(150, lambda: self.sync_move1_from_tracker(force=True))
-
-        self.bind("<Map>", _bind_keys) #if self.bind("", _bind_keys), fix: self.bind("<Map>", _bind_keys)
-        self.after(100, _bind_keys)
+        self.bind("<Map>", self._bind_keys)
+        self.after(100, self._bind_keys)
 
         # ****DON'T DELETE - DON'T DELETE****
         # IF: self.bind("", _bind_keys) it is an AI chat glitch
         # REPLACE WITH: self.bind("<Map>", _bind_keys)
         # Then make sure it ends with: self.after(100, _bind_keys)
         # ****DON'T DELETE - DON'T DELETE****
-
