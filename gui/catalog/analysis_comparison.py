@@ -8,7 +8,7 @@ from core.constants import THEME
 # 1/3 larger than 272px -> 360px (45px per square)
 COMPARE_BOARD_SIZE = 360
 COMPARE_SQUARE_SIZE = COMPARE_BOARD_SIZE // 8
-COMPARE_WINDOW_GEOMETRY = "1280x640"
+COMPARE_WINDOW_GEOMETRY = "1180x640"
 
 PIECE_CODE_MAP = {
     (chess.WHITE, chess.PAWN): "wp",
@@ -186,7 +186,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=text_primary,
         )
-        self.game_info_label.pack(fill="x", padx=14, pady=(12, 2))
+        self.game_info_label.pack(fill="x", padx=8, pady=(10, 2))
 
         self.sub_info_label = ctk.CTkLabel(
             self,
@@ -195,7 +195,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             font=ctk.CTkFont(size=11),
             text_color=text_secondary,
         )
-        self.sub_info_label.pack(fill="x", padx=14, pady=(0, 8))
+        self.sub_info_label.pack(fill="x", padx=8, pady=(0, 8))
 
         board_holder = ctk.CTkFrame(
             self,
@@ -204,7 +204,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             border_width=1,
             border_color=border_ring,
         )
-        board_holder.pack(padx=14, pady=4)
+        board_holder.pack(padx=8, pady=4)
 
         self.canvas = tk.Canvas(
             board_holder,
@@ -217,10 +217,10 @@ class _ComparisonBoardPane(ctk.CTkFrame):
         self.canvas.pack(padx=3, pady=3)
 
         self.moves_strip = ctk.CTkFrame(self, fg_color=bg_surface, corner_radius=6)
-        self.moves_strip.pack(fill="x", padx=14, pady=(10, 8))
+        self.moves_strip.pack(fill="x", padx=8, pady=(10, 8))
 
         controls = ctk.CTkFrame(self, fg_color="transparent")
-        controls.pack(fill="x", padx=14, pady=(0, 12))
+        controls.pack(fill="x", padx=8, pady=(0, 10))
 
         ctk.CTkButton(
             controls,
@@ -391,7 +391,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             btn = ctk.CTkButton(
                 self.moves_strip,
                 text=label,
-                width=54,
+                width=52,
                 height=24,
                 corner_radius=4,
                 fg_color=active_bg if is_next_move else btn_initial,
@@ -400,7 +400,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
                 font=ctk.CTkFont(size=10, weight="bold" if is_next_move else "normal"),
                 command=lambda target_ply=idx: self._jump_to_ply(target_ply),
             )
-            btn.pack(side="left", padx=3, pady=4)
+            btn.pack(side="left", padx=2, pady=4)
 
     def _jump_to_ply(self, ply: int):
         self.current_ply = ply
@@ -458,9 +458,9 @@ class ComparisonWindowController:
         win.configure(fg_color=_theme_color("bg_panel"))
 
         win.grid_rowconfigure(0, weight=1)
-        win.grid_columnconfigure(0, weight=1, minsize=380)
-        win.grid_columnconfigure(1, weight=0, minsize=COMPARE_BOARD_SIZE + 32)
-        win.grid_columnconfigure(2, weight=0, minsize=COMPARE_BOARD_SIZE + 32)
+        win.grid_columnconfigure(0, weight=1, minsize=330)
+        win.grid_columnconfigure(1, weight=0, minsize=COMPARE_BOARD_SIZE + 20)
+        win.grid_columnconfigure(2, weight=0, minsize=COMPARE_BOARD_SIZE + 20)
 
         scroll = ctk.CTkScrollableFrame(
             win,
@@ -469,15 +469,15 @@ class ComparisonWindowController:
             border_width=1,
             border_color=_theme_color("border_ring", "bg_surface"),
         )
-        scroll.grid(row=0, column=0, sticky="nsew", padx=(12, 6), pady=12)
+        scroll.grid(row=0, column=0, sticky="nsew", padx=(6, 4), pady=8)
         scroll.grid_columnconfigure(0, weight=1)
 
         pieces_dir = _resolve_pieces_dir(self.owner)
         match_pane = _ComparisonBoardPane(win, pieces_dir=pieces_dir, board_size=COMPARE_BOARD_SIZE)
-        match_pane.grid(row=0, column=1, sticky="nsew", padx=6, pady=12)
+        match_pane.grid(row=0, column=1, sticky="nsew", padx=4, pady=8)
 
         searched_pane = _ComparisonBoardPane(win, pieces_dir=pieces_dir, board_size=COMPARE_BOARD_SIZE)
-        searched_pane.grid(row=0, column=2, sticky="nsew", padx=(6, 12), pady=12)
+        searched_pane.grid(row=0, column=2, sticky="nsew", padx=(4, 6), pady=8)
 
         win.bind("<Up>", lambda _e: self.step_selection(-1))
         win.bind("<Down>", lambda _e: self.step_selection(1))
@@ -488,13 +488,47 @@ class ComparisonWindowController:
         self.searched_pane = searched_pane
         return win, scroll
 
+    def _clear_status_label(self):
+        lbl = self.status_label
+        self.status_label = None
+        if lbl is not None:
+            try:
+                if lbl.winfo_exists():
+                    lbl.destroy()
+            except Exception:
+                pass
+
     def set_status(self, status_text: str):
-        self.last_status_text = status_text or ""
+        self.last_status_text = (status_text or "").strip()
+        if not self.last_status_text:
+            self._clear_status_label()
+            return
+
         lbl = self.status_label
         if lbl is not None:
             try:
                 if lbl.winfo_exists():
                     lbl.configure(text=self.last_status_text)
+                    return
+            except Exception:
+                pass
+
+        if self.scroll is not None:
+            try:
+                if self.scroll.winfo_exists():
+                    new_lbl = ctk.CTkLabel(
+                        self.scroll,
+                        text=self.last_status_text,
+                        anchor="w",
+                        font=ctk.CTkFont(size=11),
+                        text_color=_theme_color("text_secondary", "text_primary"),
+                    )
+                    children = self.scroll.winfo_children()
+                    if children:
+                        new_lbl.pack(fill="x", padx=6, pady=(6, 4), before=children[0])
+                    else:
+                        new_lbl.pack(fill="x", padx=6, pady=(6, 4))
+                    self.status_label = new_lbl
             except Exception:
                 pass
 
@@ -539,7 +573,7 @@ class ComparisonWindowController:
         self.select_record(self.flat_records[next_idx])
 
     def render(self, grouped: dict, status_text: str = "", searched_before_ply: int | None = None):
-        self.last_status_text = status_text or ""
+        self.last_status_text = (status_text or "").strip()
         max_rating = self._get_active_rating_filter()
         grouped = self._filter_grouped_records(grouped or {}, max_rating)
 
@@ -566,15 +600,16 @@ class ComparisonWindowController:
         self.flat_records = []
         self.status_label = None
 
-        status_lbl = ctk.CTkLabel(
-            results_scroll,
-            text=self.last_status_text,
-            anchor="w",
-            font=ctk.CTkFont(size=11),
-            text_color=_theme_color("text_secondary", "text_primary"),
-        )
-        status_lbl.pack(fill="x", padx=10, pady=(8, 4 if self.last_status_text else 0))
-        self.status_label = status_lbl
+        if self.last_status_text:
+            status_lbl = ctk.CTkLabel(
+                results_scroll,
+                text=self.last_status_text,
+                anchor="w",
+                font=ctk.CTkFont(size=11),
+                text_color=_theme_color("text_secondary", "text_primary"),
+            )
+            status_lbl.pack(fill="x", padx=6, pady=(6, 4))
+            self.status_label = status_lbl
 
         if not grouped:
             ctk.CTkLabel(
@@ -583,12 +618,13 @@ class ComparisonWindowController:
                 anchor="w",
                 font=ctk.CTkFont(size=11),
                 text_color=_theme_color("text_primary"),
-            ).pack(fill="x", padx=10, pady=10)
+            ).pack(fill="x", padx=6, pady=8)
             if self.match_pane is not None:
                 self.match_pane.set_snapshot(None)
             return
 
         prev_selected = self.selected_record
+        first_card = True
 
         for eco_code in sorted(grouped.keys()):
             openings_map = grouped[eco_code]
@@ -604,8 +640,10 @@ class ComparisonWindowController:
                         border_width=1,
                         corner_radius=6,
                     )
-                    group_card.pack(fill="x", padx=8, pady=(4, 10))
+                    top_pad = (6 if not self.last_status_text and first_card else 4)
+                    group_card.pack(fill="x", padx=4, pady=(top_pad, 8))
                     group_card.grid_columnconfigure(0, weight=1)
+                    first_card = False
 
                     ctk.CTkLabel(
                         group_card,
@@ -613,7 +651,7 @@ class ComparisonWindowController:
                         anchor="w",
                         font=ctk.CTkFont(size=11, weight="bold"),
                         text_color=_theme_color("text_primary"),
-                    ).grid(row=0, column=0, sticky="ew", padx=10, pady=(8, 6))
+                    ).grid(row=0, column=0, sticky="ew", padx=6, pady=(6, 4))
 
                     row_idx = 1
                     for rec in games:
@@ -637,8 +675,8 @@ class ComparisonWindowController:
                             font=ctk.CTkFont(size=11),
                             command=lambda r=rec: self.select_record(r),
                         )
-                        pad_bottom = 10 if row_idx == len(games) else 3
-                        btn.grid(row=row_idx, column=0, sticky="ew", padx=10, pady=(2, pad_bottom))
+                        pad_bottom = 8 if row_idx == len(games) else 3
+                        btn.grid(row=row_idx, column=0, sticky="ew", padx=6, pady=(2, pad_bottom))
                         self.result_buttons.append((id(rec), btn))
                         row_idx += 1
 
