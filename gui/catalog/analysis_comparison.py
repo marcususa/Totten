@@ -8,7 +8,7 @@ from core.constants import THEME
 # 1/3 larger than 272px -> 360px (45px per square)
 COMPARE_BOARD_SIZE = 360
 COMPARE_SQUARE_SIZE = COMPARE_BOARD_SIZE // 8
-COMPARE_WINDOW_GEOMETRY = "1180x640"
+COMPARE_WINDOW_GEOMETRY = "1180x680"
 
 PIECE_CODE_MAP = {
     (chess.WHITE, chess.PAWN): "wp",
@@ -179,15 +179,6 @@ class _ComparisonBoardPane(ctk.CTkFrame):
         text_primary = _theme_color("text_primary")
         text_secondary = _theme_color("text_secondary", "text_primary")
 
-        self.game_info_label = ctk.CTkLabel(
-            self,
-            text="",
-            anchor="w",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=text_primary,
-        )
-        self.game_info_label.pack(fill="x", padx=8, pady=(10, 2))
-
         self.sub_info_label = ctk.CTkLabel(
             self,
             text="",
@@ -195,7 +186,16 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             font=ctk.CTkFont(size=11),
             text_color=text_secondary,
         )
-        self.sub_info_label.pack(fill="x", padx=8, pady=(0, 8))
+        self.sub_info_label.pack(fill="x", padx=8, pady=(8, 4))
+
+        self.top_player_label = ctk.CTkLabel(
+            self,
+            text="",
+            anchor="w",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=text_primary,
+        )
+        self.top_player_label.pack(fill="x", padx=8, pady=(0, 4))
 
         board_holder = ctk.CTkFrame(
             self,
@@ -204,7 +204,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             border_width=1,
             border_color=border_ring,
         )
-        board_holder.pack(padx=8, pady=4)
+        board_holder.pack(padx=8, pady=2)
 
         self.canvas = tk.Canvas(
             board_holder,
@@ -214,13 +214,22 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             bd=0,
             bg=bg_surface,
         )
-        self.canvas.pack(padx=3, pady=3)
+        self.canvas.pack(padx=2, pady=2)
+
+        self.bottom_player_label = ctk.CTkLabel(
+            self,
+            text="",
+            anchor="w",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=text_primary,
+        )
+        self.bottom_player_label.pack(fill="x", padx=8, pady=(4, 4))
 
         self.moves_strip = ctk.CTkFrame(self, fg_color=bg_surface, corner_radius=6)
-        self.moves_strip.pack(fill="x", padx=8, pady=(10, 8))
+        self.moves_strip.pack(fill="x", padx=8, pady=(4, 6))
 
         controls = ctk.CTkFrame(self, fg_color="transparent")
-        controls.pack(fill="x", padx=8, pady=(0, 10))
+        controls.pack(fill="x", padx=8, pady=(0, 8))
 
         ctk.CTkButton(
             controls,
@@ -274,6 +283,50 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             command=self.reset_position,
         ).pack(side="right")
 
+    def _is_analyzing_black_moves(self) -> bool:
+        if self.flipped:
+            return True
+        if not self.snapshot:
+            return False
+        sans = self.snapshot.get("sans") or []
+        if not sans:
+            return False
+        idx = max(0, min(self.current_ply, len(sans) - 1))
+        return (idx % 2) == 1
+
+    def _format_white_line(self) -> str:
+        if not self.snapshot:
+            return ""
+        s = self.snapshot
+        w_elo = f" ({s['white_elo']})" if s.get("white_elo") else ""
+        return f"White: {s['white']}{w_elo}"
+
+    def _format_black_line(self) -> str:
+        if not self.snapshot:
+            return ""
+        s = self.snapshot
+        b_elo = f" ({s['black_elo']})" if s.get("black_elo") else ""
+        res = f"  [{s['result']}]" if s.get("result") else ""
+        return f"Black: {s['black']}{b_elo}{res}"
+
+    def _update_player_labels(self):
+        if not self.snapshot:
+            self.top_player_label.configure(text="")
+            self.bottom_player_label.configure(text="")
+            return
+
+        white_text = self._format_white_line()
+        black_text = self._format_black_line()
+
+        # When analyzing white moves (White at bottom), Black sits above and White sits below.
+        # When analyzing black moves (Black at bottom), reverse order so Black sits below and White sits above.
+        if self._is_analyzing_black_moves():
+            self.top_player_label.configure(text=white_text)
+            self.bottom_player_label.configure(text=black_text)
+        else:
+            self.top_player_label.configure(text=black_text)
+            self.bottom_player_label.configure(text=white_text)
+
     def set_snapshot(self, snapshot: dict | None, extra_tag: str = ""):
         self.snapshot = snapshot
         self._extra_tag = extra_tag
@@ -292,6 +345,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
 
     def toggle_flip(self):
         self.flipped = not self.flipped
+        self._update_player_labels()
         self._draw_board()
 
     def reset_position(self):
@@ -301,19 +355,15 @@ class _ComparisonBoardPane(ctk.CTkFrame):
 
     def _refresh(self):
         if not self.snapshot:
-            self.game_info_label.configure(text="")
             self.sub_info_label.configure(text="")
+            self.top_player_label.configure(text="")
+            self.bottom_player_label.configure(text="")
             self.canvas.delete("all")
             for w in self.moves_strip.winfo_children():
                 w.destroy()
             return
 
         s = self.snapshot
-        w_elo = f" ({s['white_elo']})" if s.get("white_elo") else ""
-        b_elo = f" ({s['black_elo']})" if s.get("black_elo") else ""
-        res = f" {s['result']}" if s.get("result") else ""
-        self.game_info_label.configure(text=f"{s['white']}{w_elo} vs {s['black']}{b_elo}{res}")
-
         move_num = (self.current_ply // 2) + 1
         summary = _format_condensed_group(s.get("eco", ""), s.get("opening", ""), s.get("variation", ""))
         ply_text = f"Move {move_num}"
@@ -321,6 +371,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             ply_text = f"{ply_text} {self._extra_tag}"
         self.sub_info_label.configure(text=f"{summary} • {ply_text}")
 
+        self._update_player_labels()
         self._draw_board()
         self._draw_move_strip()
 
@@ -457,10 +508,11 @@ class ComparisonWindowController:
         win.geometry(COMPARE_WINDOW_GEOMETRY)
         win.configure(fg_color=_theme_color("bg_panel"))
 
+        board_col_width = COMPARE_BOARD_SIZE + 18
         win.grid_rowconfigure(0, weight=1)
-        win.grid_columnconfigure(0, weight=1, minsize=330)
-        win.grid_columnconfigure(1, weight=0, minsize=COMPARE_BOARD_SIZE + 20)
-        win.grid_columnconfigure(2, weight=0, minsize=COMPARE_BOARD_SIZE + 20)
+        win.grid_columnconfigure(0, weight=1, minsize=310)
+        win.grid_columnconfigure(1, weight=0, minsize=board_col_width)
+        win.grid_columnconfigure(2, weight=0, minsize=board_col_width)
 
         scroll = ctk.CTkScrollableFrame(
             win,
@@ -473,11 +525,23 @@ class ComparisonWindowController:
         scroll.grid_columnconfigure(0, weight=1)
 
         pieces_dir = _resolve_pieces_dir(self.owner)
-        match_pane = _ComparisonBoardPane(win, pieces_dir=pieces_dir, board_size=COMPARE_BOARD_SIZE)
+        match_pane = _ComparisonBoardPane(
+            win,
+            pieces_dir=pieces_dir,
+            board_size=COMPARE_BOARD_SIZE,
+            width=board_col_width,
+        )
         match_pane.grid(row=0, column=1, sticky="nsew", padx=4, pady=8)
+        match_pane.grid_propagate(False)
 
-        searched_pane = _ComparisonBoardPane(win, pieces_dir=pieces_dir, board_size=COMPARE_BOARD_SIZE)
+        searched_pane = _ComparisonBoardPane(
+            win,
+            pieces_dir=pieces_dir,
+            board_size=COMPARE_BOARD_SIZE,
+            width=board_col_width,
+        )
         searched_pane.grid(row=0, column=2, sticky="nsew", padx=(4, 6), pady=8)
+        searched_pane.grid_propagate(False)
 
         win.bind("<Up>", lambda _e: self.step_selection(-1))
         win.bind("<Down>", lambda _e: self.step_selection(1))
