@@ -119,14 +119,25 @@ def _tokenize_pgn_moves_fast(pgn_text: str, max_plies: int = MAX_SCAN_PLIES) -> 
     return moves
 
 
+def _ply_matches_side(ply_idx: int, side: str | None) -> bool:
+    # White moves sit at even plies (0, 2, 4, ...); Black moves sit at odd plies (1, 3, 5, ...).
+    if side == "white":
+        return (ply_idx % 2) == 0
+    if side == "black":
+        return (ply_idx % 2) == 1
+    return True
+
+
 def _matching_move2_indices(
     moves: list[str],
     move1: str,
     move2: str,
     window_plies: int = MOVE_WINDOW_PLIES,
+    target_side: str | None = None,
 ) -> list[int]:
     """
-    Matches Move 2 and Move 1 strictly on the same side (White = even ply, Black = odd ply).
+    Matches Move 2 and Move 1 strictly on the same side (White = even ply, Black = odd ply),
+    and strictly filtered to target_side ("white" or "black") when specified.
     """
     m1 = _normalize_san(move1)
     m2 = _normalize_san(move2)
@@ -136,17 +147,26 @@ def _matching_move2_indices(
 
     if not m2:
         if not m1:
-            return [0]
-        return [idx for idx, m in enumerate(moves) if m == m1]
+            return [idx for idx in range(len(moves)) if _ply_matches_side(idx, target_side)]
+        return [
+            idx for idx, m in enumerate(moves)
+            if m == m1 and _ply_matches_side(idx, target_side)
+        ]
 
-    move2_positions = [idx for idx, m in enumerate(moves) if m == m2]
+    move2_positions = [
+        idx for idx, m in enumerate(moves)
+        if m == m2 and _ply_matches_side(idx, target_side)
+    ]
     if not move2_positions:
         return []
 
     if not m1:
         return move2_positions
 
-    move1_positions = [idx for idx, m in enumerate(moves) if m == m1]
+    move1_positions = [
+        idx for idx, m in enumerate(moves)
+        if m == m1 and _ply_matches_side(idx, target_side)
+    ]
     if not move1_positions:
         return []
 
@@ -163,12 +183,13 @@ def _matches_move2_priority_window(
     move1: str,
     move2: str,
     window_plies: int = MOVE_WINDOW_PLIES,
+    target_side: str | None = None,
 ) -> bool:
     m1 = _normalize_san(move1)
     m2 = _normalize_san(move2)
     if not m1 and not m2:
-        return True
-    return len(_matching_move2_indices(moves, move1, move2, window_plies)) > 0
+        return any(_ply_matches_side(idx, target_side) for idx in range(len(moves)))
+    return len(_matching_move2_indices(moves, move1, move2, window_plies, target_side=target_side)) > 0
 
 
 def _parse_eval_to_float(raw_eval) -> float | None:
@@ -201,6 +222,25 @@ class AnalysisSearchMixin:
             self._comparison_controller = ctrl
         return ctrl
 
+    def _get_target_analysis_side(self) -> str:
+        for attr in ("analysis_side", "search_side", "active_side"):
+            val = getattr(self, attr, None)
+            if isinstance(val, str) and val.strip().lower() in {"white", "black"}:
+                return val.strip().lower()
+
+        entry_side = getattr(self, "entry_search_side", None)
+        if entry_side is not None and hasattr(entry_side, "get"):
+            try:
+                raw_side = str(entry_side.get() or "").strip().lower()
+                if raw_side in {"white", "black"}:
+                    return raw_side
+            except Exception:
+                pass
+
+        # In chess move notation, ply 0 is White's 1st move (even), ply 1 is Black's 1st move (odd).
+        ply = self._get_searched_game_current_ply()
+        return "black" if (ply % 2) == 1 else "white"
+
     def _get_rating_filter_value(self) -> int | None:
         entry = getattr(self, "entry_search_rating", None)
         if entry is None:
@@ -225,17 +265,18 @@ class AnalysisSearchMixin:
             node = node.parent
         return ply
 
-    def _find_first_move2_before_ply(self, move2: str) -> int | None:
+    def _find_first_move2_before_ply(self, move2: str, target_side: str | None = None) -> int | None:
         m2_norm = _normalize_san(move2)
         if not m2_norm:
             return None
+        side = target_side or self._get_target_analysis_side()
         active_game = getattr(self, "current_game", None) or getattr(self, "active_game", None)
         if active_game is None:
             return None
         root = active_game.root() if hasattr(active_game, "root") and callable(active_game.root) else active_game
         moves = _tokenize_pgn_moves_fast(str(root), max_plies=MAX_SCAN_PLIES)
         for idx, m in enumerate(moves):
-            if m == m2_norm:
+            if m == m2_norm and _ply_matches_side(idx, side):
                 return idx
         return None
 
@@ -374,8 +415,8 @@ class AnalysisSearchMixin:
                 seen_moves_in_block = False
             else:
                 current_lines.append(line)
-                if stripped and not stripped.startswith("["):
-                    seen_moves_in_block = True
+            if stripped and not stripped.startswith("["):
+                seen_moves_in_block = True
 
         if current_lines:
             blocks.append("\n".join(current_lines))
@@ -564,13 +605,15 @@ class AnalysisSearchMixin:
         target_indices: list[int],
         depth: int,
         cache: dict,
+        target_side: str | None = None,
     ) -> float | None:
         game_obj = self._ensure_game_object(record)
         if game_obj is None:
             return None
 
+        side = target_side or record.get("analysis_side")
         m2_norm = _normalize_san(move2_target)
-        target_set = set(target_indices)
+        target_set = {idx for idx in target_indices if _ply_matches_side(idx, side)}
         best_score = None
 
         board = game_obj.board()
@@ -585,7 +628,7 @@ class AnalysisSearchMixin:
 
             san_norm = _normalize_san(board.san(mv))
 
-            if not m2_norm or (san_norm == m2_norm and (not target_set or ply_idx in target_set)):
+            if _ply_matches_side(ply_idx, side) and (not m2_norm or san_norm == m2_norm) and (not target_set or ply_idx in target_set):
                 score = self._eval_position_at_depth(engine, board, depth, cache)
                 if score is not None:
                     if best_score is None or score > best_score:
@@ -618,13 +661,30 @@ class AnalysisSearchMixin:
             sorted_grouped[eco_code] = sorted_openings
         return sorted_grouped
 
-    def _query_two_move_search_games(self, move1: str, move2: str, max_rating: int | None = None):
+    def _query_two_move_search_games(
+        self,
+        move1: str,
+        move2: str,
+        max_rating: int | None = None,
+        target_side: str | None = None,
+    ):
+        side = target_side or self._get_target_analysis_side()
         grouped = {}
         for cand in self._collect_candidate_games():
             if not _matches_rating_filter(cand.get("headers"), max_rating):
                 continue
-            matched_indices = _matching_move2_indices(cand["moves"], move1, move2)
-            if not _matches_move2_priority_window(cand["moves"], move1, move2):
+            matched_indices = _matching_move2_indices(
+                cand["moves"],
+                move1,
+                move2,
+                target_side=side,
+            )
+            if not matched_indices or not _matches_move2_priority_window(
+                cand["moves"],
+                move1,
+                move2,
+                target_side=side,
+            ):
                 continue
 
             record = {
@@ -638,15 +698,24 @@ class AnalysisSearchMixin:
                 "pgn_text": cand["pgn_text"],
                 "game_object": cand["game_object"],
                 "matched_move2_indices": matched_indices,
+                "analysis_side": side,
                 "move2_eval": None,
             }
             grouped.setdefault(cand["eco"], {}).setdefault(cand["opening"], {}).setdefault(cand["variation"], []).append(record)
 
         return grouped
 
-    def _start_depth_ranking_worker(self, move1: str, move2: str, grouped: dict, depth: int = ENGINE_RANK_DEPTH):
+    def _start_depth_ranking_worker(
+        self,
+        move1: str,
+        move2: str,
+        grouped: dict,
+        depth: int = ENGINE_RANK_DEPTH,
+        target_side: str | None = None,
+    ):
         self._rank_search_gen = getattr(self, "_rank_search_gen", 0) + 1
         gen_token = self._rank_search_gen
+        side = target_side or self._get_target_analysis_side()
 
         all_records = [
             rec
@@ -656,7 +725,7 @@ class AnalysisSearchMixin:
             for rec in games
         ]
         if not all_records or not _normalize_san(move2):
-            self.after(0, lambda g=gen_token: self._apply_final_ranked_order(g, grouped, ""))
+            self.after(0, lambda g=gen_token: self._apply_final_ranked_order(g, grouped, "", target_side=side))
             return
 
         def worker_fn():
@@ -671,6 +740,7 @@ class AnalysisSearchMixin:
                 for idx, rec in enumerate(all_records, start=1):
                     if getattr(self, "_rank_search_gen", gen_token) != gen_token:
                         return
+                    rec_side = rec.get("analysis_side") or side
                     score = self._score_record_move2_at_depth(
                         engine=engine,
                         record=rec,
@@ -678,6 +748,7 @@ class AnalysisSearchMixin:
                         target_indices=rec.get("matched_move2_indices") or [],
                         depth=depth,
                         cache=cache,
+                        target_side=rec_side,
                     )
                     rec["move2_eval"] = score
 
@@ -689,7 +760,7 @@ class AnalysisSearchMixin:
                     sorted_grouped = self._sort_grouped_by_eval(grouped)
                     self.after(
                         0,
-                        lambda g=gen_token, sg=sorted_grouped: self._apply_final_ranked_order(g, sg, ""),
+                        lambda g=gen_token, sg=sorted_grouped: self._apply_final_ranked_order(g, sg, "", target_side=side),
                     )
             except Exception as e:
                 print(f"[TWO-MOVE ENGINE RANK ERROR] {e}")
@@ -708,7 +779,7 @@ class AnalysisSearchMixin:
         ctrl = self._get_comparison_controller()
         ctrl.set_status(status_text)
 
-    def _apply_final_ranked_order(self, gen_token: int, sorted_grouped: dict, status_text: str):
+    def _apply_final_ranked_order(self, gen_token: int, sorted_grouped: dict, status_text: str, target_side: str | None = None):
         if getattr(self, "_rank_search_gen", gen_token) != gen_token:
             return
         ctrl = self._get_comparison_controller()
@@ -721,7 +792,7 @@ class AnalysisSearchMixin:
             return
         raw_m2 = self.entry_search_move2.get() if hasattr(self, "entry_search_move2") else ""
         move2 = _clean_move_input(raw_m2, "Move 2")
-        searched_ply = self._find_first_move2_before_ply(move2)
+        searched_ply = self._find_first_move2_before_ply(move2, target_side=target_side)
         ctrl.render(sorted_grouped, status_text=status_text, searched_before_ply=searched_ply)
 
     def run_two_move_search(self):
@@ -730,10 +801,16 @@ class AnalysisSearchMixin:
         move1 = _clean_move_input(raw_m1, "Move 1")
         move2 = _clean_move_input(raw_m2, "Move 2")
         max_rating = self._get_rating_filter_value()
+        target_side = self._get_target_analysis_side()
 
         ctrl = self._get_comparison_controller()
         ctrl.selected_record = None
-        grouped = self._query_two_move_search_games(move1, move2, max_rating=max_rating)
+        grouped = self._query_two_move_search_games(
+            move1,
+            move2,
+            max_rating=max_rating,
+            target_side=target_side,
+        )
         total_games = sum(
             len(games)
             for openings_map in grouped.values()
@@ -741,6 +818,6 @@ class AnalysisSearchMixin:
             for games in vars_map.values()
         )
         initial_status = f"Depth {ENGINE_RANK_DEPTH} (0/{total_games})" if _normalize_san(move2) and total_games else ""
-        searched_ply = self._find_first_move2_before_ply(move2)
+        searched_ply = self._find_first_move2_before_ply(move2, target_side=target_side)
         ctrl.render(grouped, status_text=initial_status, searched_before_ply=searched_ply)
-        self._start_depth_ranking_worker(move1, move2, grouped, depth=ENGINE_RANK_DEPTH)
+        self._start_depth_ranking_worker(move1, move2, grouped, depth=ENGINE_RANK_DEPTH, target_side=target_side)

@@ -327,10 +327,17 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             self.top_player_label.configure(text=black_text)
             self.bottom_player_label.configure(text=white_text)
 
-    def set_snapshot(self, snapshot: dict | None, extra_tag: str = ""):
+    def set_snapshot(self, snapshot: dict | None, extra_tag: str = "", flip_to_black: bool | None = None):
         self.snapshot = snapshot
         self._extra_tag = extra_tag
-        self.current_ply = snapshot.get("start_ply", 0) if snapshot else 0
+        start_ply = snapshot.get("start_ply", 0) if snapshot else 0
+        self.current_ply = start_ply
+        if flip_to_black is not None:
+            self.flipped = bool(flip_to_black)
+        elif snapshot is not None:
+            self.flipped = (start_ply % 2) == 1
+        else:
+            self.flipped = False
         self._refresh()
 
     def step_back(self):
@@ -350,7 +357,9 @@ class _ComparisonBoardPane(ctk.CTkFrame):
 
     def reset_position(self):
         if self.snapshot:
-            self.current_ply = self.snapshot.get("start_ply", 0)
+            start_ply = self.snapshot.get("start_ply", 0)
+            self.current_ply = start_ply
+            self.flipped = (start_ply % 2) == 1
             self._refresh()
 
     def _refresh(self):
@@ -624,7 +633,11 @@ class ComparisonWindowController:
         snapshot = _build_game_snapshot(game_obj, fallback_ply=before_move2_ply)
         ev = record.get("move2_eval")
         ev_str = f"[{ev:+.2f}]" if isinstance(ev, (int, float)) else ""
-        self.match_pane.set_snapshot(snapshot, extra_tag=ev_str)
+        self.match_pane.set_snapshot(
+            snapshot,
+            extra_tag=ev_str,
+            flip_to_black=((before_move2_ply % 2) == 1),
+        )
 
     def step_selection(self, delta: int):
         if not self.flat_records:
@@ -655,7 +668,10 @@ class ComparisonWindowController:
                 if searched_before_ply is not None
                 else self.owner._get_searched_game_current_ply()
             )
-            self.searched_pane.set_snapshot(_build_game_snapshot(active_game, fallback_ply=searched_ply))
+            self.searched_pane.set_snapshot(
+                _build_game_snapshot(active_game, fallback_ply=searched_ply),
+                flip_to_black=((searched_ply % 2) == 1) if searched_ply is not None else None,
+            )
 
         for widget in results_scroll.winfo_children():
             widget.destroy()
