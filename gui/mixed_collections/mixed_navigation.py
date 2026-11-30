@@ -87,6 +87,9 @@ class MixedAnalysisNavigation:
 
     def update_active_move_highlight(self):
         """Updates the active background highlight ('red tracker') in the moves textbox corresponding to self.board_node."""
+        if hasattr(self, "sync_move1_from_tracker"):
+            self.sync_move1_from_tracker()
+
         if not hasattr(self, "moves_textbox") or not self.moves_textbox:
             return
 

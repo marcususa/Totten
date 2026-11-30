@@ -1,11 +1,13 @@
 from pathlib import Path
 import customtkinter as ctk
 import chess
+import json
 import chess.pgn
 import gui.app_state as state
-
+from core.db_backend import connect_db, get_db_path, table_exists
 from core.constants import THEME
 from core.analysis_panel import AnalysisPanelMixin
+
 from gui.catalog.analysis_layout import AnalysisLayoutMixin
 from gui.catalog.analysis_pgn import AnalysisPgnMixin
 from gui.catalog.analysis_data import AnalysisDataMixin
@@ -55,6 +57,10 @@ class MixedAnalysis(
         self.analysis_rows = {}
         self._current_analysis_worker = None
 
+        from core.db_backend import get_db_path
+        self.root_dir = Path(__file__).resolve().parent.parent.parent
+        self.db_path = get_db_path(self.root_dir)
+
         self.init_layout()
 
         # Prevent the player panel treeview from capturing arrow keys so the board keeps exclusive control
@@ -95,6 +101,7 @@ class MixedAnalysis(
             state.mixed_state["active_engine_mode"] = None
 
         self._bind_engine_buttons()
+        self._bind_search_triggers()
 
         # Bind navigation and flip keys to both top-level and self
         top = self.winfo_toplevel()
@@ -169,6 +176,18 @@ class MixedAnalysis(
 
         if self.active_engine_mode:
             self.trigger_engine_mode(self.active_engine_mode)
+
+    def _bind_search_triggers(self):
+        """Binds two-move search triggers for Mixed Analysis only."""
+        for btn_name in ("btn_two_move_search", "btn_search", "btn_find_moves"):
+            btn = getattr(self, btn_name, None)
+            if btn is not None and hasattr(self, "run_two_move_search"):
+                btn.configure(command=self.run_two_move_search)
+
+        for entry_name in ("entry_search_move1", "entry_search_move2", "entry_search_rating"):
+            entry = getattr(self, entry_name, None)
+            if entry is not None and hasattr(self, "run_two_move_search"):
+                entry.bind("<Return>", lambda event: self.run_two_move_search())
 
     def write_analysis(self, text):
         self.update_engine_display(text)
@@ -308,20 +327,50 @@ class MixedAnalysis(
 
             self.populate_catalog_tree(eco_games, active_game=target_game)
 
-    def load_game_hardwired(self, game_node, category_source=None):
-        if isinstance(category_source, list):
-            self.game_list = category_source
-            self.populate_catalog_tree(self.game_list, active_game=game_node)
-        else:
-            self.load_game(game_node)
-
     def on_hardwired_tree_select(self, game):
         self.load_game(game)
 
+    def _safe_load_game(self, game_node, category_source=None):
+        if category_source and category_source not in ("catalog", "mixed"):
+            return
+
+        if isinstance(game_node, int):
+            active_games = (
+                state.mixed_state.get("active_games", [])
+                if hasattr(state, "mixed_state") and isinstance(state.mixed_state, dict)
+                else []
+            )
+            if 0 <= game_node < len(active_games):
+                game_node = active_games[game_node]
+
+        if hasattr(game_node, "root") and callable(game_node.root):
+            game_node = game_node.root()
+
+        self.current_game = game_node
+        self.active_game = game_node
+        self.root_game_node = game_node
+        self.current_node = game_node
+        self.board_node = game_node
+        self._move1_user_edited = False
+
+        if hasattr(state, "mixed_state") and isinstance(state.mixed_state, dict):
+            state.mixed_state["active_focus"] = game_node
+
+        if hasattr(self, "_update_active_boards") and hasattr(self.current_node, "board"):
+            self.current_board = self.current_node.board()
+            self._update_active_boards(self.current_board)
+
+        if hasattr(self, "_render_game_pgn_tree"):
+            self._render_game_pgn_tree(game_node)
+        if hasattr(self, "sync_move1_from_tracker"):
+            self.sync_move1_from_tracker(force=True)
+
     def update_active_move_highlight(self):
-        """Ensures navigation steps trigger analysis panel position highlights."""
+        """Ensures navigation steps trigger analysis panel position highlights and Move 1 sync."""
         if hasattr(self, "board_node") and self.board_node and not getattr(self, "current_node", None):
             self.current_node = self.board_node
+        if hasattr(self, "sync_move1_from_tracker"):
+            self.sync_move1_from_tracker(force=True)
         if hasattr(self, "_sync_analysis_selection"):
             self._sync_analysis_selection()
 
@@ -352,3 +401,101 @@ def create_workspace(master, initial_games=None, filename=None, active_focus=Non
 
     state_mod.workspace = instance
     return instance
+
+def _get_selected_pgn_game(self):
+    game = getattr(self, "current_game", None) or getattr(self, "active_game", None)
+    if hasattr(game, "headers"):
+        return game
+    node = getattr(self, "current_node", None) or getattr(self, "board_node", None)
+    if node is not None and hasattr(node, "root"):
+        root = node.root()
+        if hasattr(root, "headers"):
+            return root
+    return None
+
+def add_selected_game_to_catalog(self, root_dir=None, skip_duplicates=True):
+    game = self._get_selected_pgn_game()
+    if game is None:
+        return False
+
+    base_dir = Path(root_dir) if root_dir else Path(__file__).resolve().parent.parent.parent
+    db_path = get_db_path(base_dir)
+    pgn_path = base_dir / "personal_catalog.pgn"
+
+    exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
+    pgn_string = game.accept(exporter).strip()
+    if not pgn_string:
+        return False
+
+    headers = {
+        k.strip(): (v.strip() if isinstance(v, str) else v)
+        for k, v in (game.headers or {}).items()
+    }
+
+    def _header(key, default):
+        if key in headers and headers[key]:
+            return headers[key]
+        low = key.lower()
+        for k, v in headers.items():
+            if k.lower() == low and v:
+                return v
+        return default
+
+    eco = _header("ECO", "A00")
+    opening = _header("Opening", "Unknown")
+    variation = _header("Variation", "")
+    white = _header("White", "Unknown")
+    black = _header("Black", "Unknown")
+
+    con = connect_db(db_path)
+    try:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS catalog_headers (
+                game_index INTEGER,
+                eco VARCHAR,
+                opening VARCHAR,
+                variation VARCHAR,
+                white VARCHAR,
+                black VARCHAR,
+                headers_json VARCHAR,
+                pgn_text VARCHAR
+            )
+        """)
+
+        if skip_duplicates and table_exists(con, "catalog_headers"):
+            existing = con.execute(
+                """
+                SELECT 1 FROM catalog_headers
+                WHERE pgn_text = ?
+                   OR (
+                       COALESCE(white, '') = ?
+                       AND COALESCE(black, '') = ?
+                       AND COALESCE(eco, '') = ?
+                       AND COALESCE(pgn_text, '') = ?
+                   )
+                LIMIT 1
+                """,
+                [pgn_string, white, black, eco, pgn_string],
+            ).fetchone()
+            if existing:
+                return True
+
+        max_row = con.execute("SELECT MAX(game_index) FROM catalog_headers").fetchone()
+        next_idx = (max_row[0] + 1) if (max_row and max_row[0] is not None) else 0
+
+        con.execute(
+            """
+            INSERT INTO catalog_headers (
+                game_index, eco, opening, variation, white, black, headers_json, pgn_text
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [next_idx, eco, opening, variation, white, black, json.dumps(headers), pgn_string],
+        )
+    finally:
+        con.close()
+
+    with open(pgn_path, "a", encoding="utf-8") as f_out:
+        f_out.write(pgn_string + "\n\n")
+
+    return True
