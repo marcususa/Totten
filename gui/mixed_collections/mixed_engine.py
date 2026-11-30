@@ -467,8 +467,8 @@ class MixedAnalysisEngine(EngineReviewMixin, EngineCandidateMixin, EngineStandar
         target_box = getattr(box, "_textbox", getattr(box, "textbox", box))
 
         active_node = (
-            getattr(self, "board_node", None)
-            or getattr(self, "current_node", None)
+                getattr(self, "board_node", None)
+                or getattr(self, "current_node", None)
         )
 
         try:
@@ -515,7 +515,11 @@ class MixedAnalysisEngine(EngineReviewMixin, EngineCandidateMixin, EngineStandar
                         tags.append("active_tracker")
                     target_box.insert("end", f"{w_text} ", tuple(tags))
                     if w_node:
-                        target_box.tag_bind(w_tag_name, "<Button-1>", lambda e, n=w_node: self.jump_to_node(n))
+                        target_box.tag_bind(
+                            w_tag_name,
+                            "<Button-1>",
+                            lambda e=None, n=w_node: self.jump_to_node(n),
+                        )
                 else:
                     target_box.insert("end", "... ")
 
@@ -536,7 +540,11 @@ class MixedAnalysisEngine(EngineReviewMixin, EngineCandidateMixin, EngineStandar
                         tags.append("active_tracker")
                     target_box.insert("end", f"{b_text} ", tuple(tags))
                     if b_node:
-                        target_box.tag_bind(b_tag_name, "<Button-1>", lambda e, n=b_node: self.jump_to_node(n))
+                        target_box.tag_bind(
+                            b_tag_name,
+                            "<Button-1>",
+                            lambda e=None, n=b_node: self.jump_to_node(n),
+                        )
 
                 if b_alts:
                     target_box.insert("end", f"{b_alts} ", ("comment_tag",))

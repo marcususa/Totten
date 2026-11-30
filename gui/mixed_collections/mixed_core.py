@@ -123,10 +123,10 @@ class MixedAnalysis(
             self.board_widget.on_jump_start = self.on_first_move
             self.board_widget.on_jump_end = self.on_last_move
 
-        # Instantly grab focus back to the workspace when clicking the board
-        self.board_widget.bind("<Button-1>", lambda e: self.focus_set())
-        for child in self.board_widget.winfo_children():
-            child.bind("<Button-1>", lambda e: self.focus_set())
+            # Instantly grab focus back to the workspace when clicking the board
+            self.board_widget.bind("<Button-1>", lambda e: self.focus_set(), add="+")
+            for child in self.board_widget.winfo_children():
+                child.bind("<Button-1>", lambda e: self.focus_set(), add="+")
 
         self.after(100, self.focus_set)
 
@@ -402,6 +402,7 @@ def create_workspace(master, initial_games=None, filename=None, active_focus=Non
     state_mod.workspace = instance
     return instance
 
+
 def _get_selected_pgn_game(self):
     game = getattr(self, "current_game", None) or getattr(self, "active_game", None)
     if hasattr(game, "headers"):
@@ -412,6 +413,7 @@ def _get_selected_pgn_game(self):
         if hasattr(root, "headers"):
             return root
     return None
+
 
 def add_selected_game_to_catalog(self, root_dir=None, skip_duplicates=True):
     game = self._get_selected_pgn_game()
