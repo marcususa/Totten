@@ -66,6 +66,9 @@ def catalog_pgns(filename, progress_callback=None):
             if game is None:
                 break
 
+            if not any(True for _ in game.mainline_moves()):
+                continue
+
             # Export game string back to permanent pgn file for lazy-loading boards later if needed
             exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
             pgn_string = game.accept(exporter)
