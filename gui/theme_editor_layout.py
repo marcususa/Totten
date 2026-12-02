@@ -10,9 +10,9 @@ import colorsys
 
 ROOT_DIR = Path(__file__).resolve().parent
 while ROOT_DIR != ROOT_DIR.parent:
-    if (ROOT_DIR / "main.py").exists() or (ROOT_DIR / "core").exists():
-        break
-    ROOT_DIR = ROOT_DIR.parent
+  if (ROOT_DIR / "main.py").exists() or (ROOT_DIR / "core").exists():
+    break
+  ROOT_DIR = ROOT_DIR.parent
 
 DEFAULTS_FILE = ROOT_DIR / "theme_defaults.json"
 USER_THEMES_FILE = ROOT_DIR / "user_themes.json"
@@ -49,8 +49,8 @@ class ThemeEditorWindow(ctk.CTkToplevel):
 
         # 1. Start with clean defaults
         self.active_themes = json.loads(json.dumps(THEME_DEFAULTS))
-        self.last_active_hue_loaded = None
-        self.last_active_tier_loaded = "Medium"
+        self.last_active_hue_loaded = "Yellow"
+        self.last_active_tier_loaded = "Dark"
 
         # 2. Immediately overlay user_themes.json so saved edits appear on startup/refresh
         if USER_THEMES_FILE.exists():
@@ -61,29 +61,17 @@ class ThemeEditorWindow(ctk.CTkToplevel):
                         if "custom_themes" in u_data and isinstance(u_data["custom_themes"], dict):
                             for hue_key, hue_val in u_data["custom_themes"].items():
                                 self.active_themes[hue_key] = hue_val
-
-                        if "last_active_hue" in u_data:
-                            self.last_active_hue_loaded = u_data["last_active_hue"]
-                        if "last_active_tier" in u_data:
-                            self.last_active_tier_loaded = u_data["last_active_tier"]
             except Exception as e:
                 print(f"[THEME EDITOR] Error loading {USER_THEMES_FILE}: {e}")
 
-        detected_hue, detected_tier = self.detect_active_hue()
-        self.detected_tier = detected_tier
-
+        self.detected_tier = "Dark"
         self.hue_names = list(self.active_themes.keys())
-        initial_hue = detected_hue if detected_hue in self.hue_names else (
-            self.last_active_hue_loaded if self.last_active_hue_loaded in self.hue_names else (
-                "Red" if "Red" in self.hue_names else self.hue_names[0]
-            )
-        )
+
+        initial_hue = "Yellow"
         self.selected_hue_var = ctk.StringVar(value=initial_hue)
         self.last_selected_hue = initial_hue
 
-        initial_tier = detected_tier if detected_tier in ["Light", "Medium", "Dark"] else (
-            self.last_active_tier_loaded if self.last_active_tier_loaded in ["Light", "Medium", "Dark"] else "Medium"
-        )
+        initial_tier = "Dark"
         self.selected_tier_var = ctk.StringVar(value=initial_tier)
         self.last_selected_tier = initial_tier
 
@@ -107,7 +95,7 @@ class ThemeEditorWindow(ctk.CTkToplevel):
         self.hue_menu.pack(side="left", padx=(0, 6), pady=0)
 
         self.tier_menu = ctk.CTkOptionMenu(
-            top_bar, values=["Light", "Medium", "Dark"],
+            top_bar, values=["Dark"],
             variable=self.selected_tier_var,
             command=self.on_tier_selected,
             fg_color="#1e3a8a", button_color="#1e3a8a", button_hover_color="#172554",
@@ -187,7 +175,7 @@ class ThemeEditorWindow(ctk.CTkToplevel):
         self.brightness_slider.pack(side="left", fill="x", expand=True)
 
         self.spectrum_canvas = tk.Canvas(bottom_frame, height=28, bg="#121212", highlightthickness=1,
-                                         highlightbackground="#333333")
+                                        highlightbackground="#333333")
         self.spectrum_canvas.pack(fill="x", expand=True, padx=2)
         self.spectrum_canvas.bind("<Configure>", self.draw_color_spectrum)
         self.spectrum_canvas.bind("<Button-1>", self.pick_color_from_spectrum)
@@ -196,23 +184,14 @@ class ThemeEditorWindow(ctk.CTkToplevel):
         self.build_editor_grid(initial_hue)
 
     def detect_active_hue(self):
-        if not USER_THEMES_FILE.exists():
-            return None, "Medium"
-        try:
-            with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
-                user_data = json.load(f)
-                if isinstance(user_data, dict) and "last_active_hue" in user_data:
-                    return user_data["last_active_hue"], user_data.get("last_active_tier", "Medium")
-        except Exception as e:
-            print(f"[THEME EDITOR] Error detecting active hue: {e}")
-        return None, "Medium"
+        return "Yellow", "Dark"
 
 
 # Bind view and controller methods to ThemeEditorWindow
 from gui.theme_editor_view import (
     draw_color_spectrum, pick_color_from_spectrum, on_saturation_changed,
     on_brightness_changed, update_preview_from_hsv, set_active_entry,
-    validate_hex_input, update_swatch_live, build_editor_grid
+    validate_hex_input, update_swatch_live, on_entry_focus_out, build_editor_grid
 )
 from gui.theme_editor_controller import (
     apply_preview_to_active, on_hue_selected,
@@ -222,7 +201,7 @@ from gui.theme_editor_controller import (
 for method in [
     draw_color_spectrum, pick_color_from_spectrum, on_saturation_changed,
     on_brightness_changed, update_preview_from_hsv, set_active_entry,
-    validate_hex_input, update_swatch_live, build_editor_grid,
+    validate_hex_input, update_swatch_live, on_entry_focus_out, build_editor_grid,
     apply_preview_to_active, on_hue_selected,
     on_tier_selected, sync_current_view_to_memory, save_user_themes
 ]:

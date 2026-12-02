@@ -4,6 +4,7 @@ import os
 import sys
 import colorsys
 from gui.theme_editor_layout import USER_THEMES_FILE, THEME_DEFAULTS
+from gui.theme_editor_view import normalize_hex_code
 
 
 def detect_active_hue(self):
@@ -90,16 +91,15 @@ def sync_current_view_to_memory(self):
 
         if entry and hasattr(entry, "get"):
             try:
-                val = entry.get().strip()
-
-                # Check if valid hex was entered
-                if val.startswith("#") and len(val) in (4, 7):
-                    self.active_themes[hue][tier_key][key] = val
+                normalized = normalize_hex_code(entry.get())
+                if normalized:
+                    self.active_themes[hue][tier_key][key] = normalized
                 else:
-                    # If the field is blank or invalid, fall back to the master default for this specific variable
                     default_val = THEME_DEFAULTS.get(hue, {}).get(tier_key, {}).get(key)
                     if default_val:
                         self.active_themes[hue][tier_key][key] = default_val
+                        entry.delete(0, "end")
+                        entry.insert(0, default_val)
             except Exception as e:
                 print(f"[THEME EDITOR] Error syncing variable {key}: {e}")
 

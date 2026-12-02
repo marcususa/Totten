@@ -1,8 +1,37 @@
 # theme_editor_view.py
+import re
 import tkinter as tk
 import customtkinter as ctk
 from PIL import Image, ImageTk
 import colorsys
+from core.constants import THEME
+from gui.theme_editor_layout import THEME_DEFAULTS
+
+HEX_PATTERN = re.compile(r"^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$")
+
+
+def _theme_color(key, fallback_key="text_primary"):
+    """Resolves a theme color from THEME without hardcoded hex values."""
+    val = THEME.get(key)
+    if val:
+        return val
+    fb = THEME.get(fallback_key)
+    if fb:
+        return fb
+    return THEME.get("bg_surface", "transparent")
+
+
+def normalize_hex_code(raw_text):
+    """Strips whitespace and '#' prefixes; returns normalized '#rrggbb' or None if blank/invalid."""
+    if raw_text is None:
+        return None
+    cleaned = str(raw_text).strip().lstrip("#").strip()
+    if not cleaned or not HEX_PATTERN.match(cleaned):
+        return None
+    if len(cleaned) == 3:
+        cleaned = "".join(ch * 2 for ch in cleaned)
+    return f"#{cleaned.lower()}"
+
 
 def draw_color_spectrum(self, event=None):
     self.spectrum_canvas.delete("gradient")
@@ -24,6 +53,7 @@ def draw_color_spectrum(self, event=None):
     self.spectrum_image = ImageTk.PhotoImage(img)
     self.spectrum_canvas.create_image(0, 0, anchor="nw", image=self.spectrum_image, tags="gradient")
 
+
 def pick_color_from_spectrum(self, event):
     width = self.spectrum_canvas.winfo_width()
     if width < 1:
@@ -32,13 +62,16 @@ def pick_color_from_spectrum(self, event):
     self.current_hue = (x / width) * 360
     self.update_preview_from_hsv()
 
+
 def on_saturation_changed(self, val):
     self.current_sat = float(val)
     self.update_preview_from_hsv()
 
+
 def on_brightness_changed(self, val):
     self.current_val = float(val)
     self.update_preview_from_hsv()
+
 
 def update_preview_from_hsv(self):
     r, g, b = colorsys.hsv_to_rgb(self.current_hue / 360.0, self.current_sat, self.current_val)
@@ -46,48 +79,72 @@ def update_preview_from_hsv(self):
     self.large_preview.configure(fg_color=hex_val, hover_color=hex_val)
     self.hex_display_lbl.configure(text=f"Hex: {hex_val}")
 
+
 def set_active_entry(self, entry_widget, color_val):
     self.active_entry = entry_widget
-    current_val = entry_widget.get().strip()
-    if not current_val and hasattr(entry_widget, "cget") and entry_widget.cget("placeholder_text"):
-        current_val = entry_widget.cget("placeholder_text")
-    if current_val and not current_val.startswith("#"):
-        current_val = "#" + current_val
-    if len(current_val) == 7:
-        color_val = current_val
+    raw_val = entry_widget.get()
+    normalized = normalize_hex_code(raw_val)
+    if not normalized and hasattr(entry_widget, "cget") and entry_widget.cget("placeholder_text"):
+        normalized = normalize_hex_code(entry_widget.cget("placeholder_text"))
+    resolved_color = normalized if normalized else color_val
 
     try:
-        hx = color_val.lstrip("#")
-        rgb = tuple(int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
-        h, s, v = colorsys.rgb_to_hsv(*rgb)
-        self.current_hue = h * 360.0
-        self.current_sat = s
-        self.current_val = v
-        self.saturation_slider.set(self.current_sat)
-        self.brightness_slider.set(self.current_val)
+        hx = str(resolved_color).lstrip("#")
+        if len(hx) == 6:
+            rgb = tuple(int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+            h, s, v = colorsys.rgb_to_hsv(*rgb)
+            self.current_hue = h * 360.0
+            self.current_sat = s
+            self.current_val = v
+            self.saturation_slider.set(self.current_sat)
+            self.brightness_slider.set(self.current_val)
     except Exception:
         pass
 
-    self.large_preview.configure(fg_color=color_val, hover_color=color_val)
-    self.hex_display_lbl.configure(text=f"Hex: {color_val}")
+    self.large_preview.configure(fg_color=resolved_color, hover_color=resolved_color)
+    self.hex_display_lbl.configure(text=f"Hex: {resolved_color}")
+
 
 def validate_hex_input(self, proposed_text):
     if len(proposed_text) > 7:
         return False
     return True
 
-def update_swatch_live(self, swatch_btn, entry_widget, default_val):
-    text = entry_widget.get().strip()
-    if text and not text.startswith("#"):
-        text = "#" + text
 
-    if not text:
-        swatch_btn.configure(fg_color=default_val, hover_color=default_val)
-    elif text.startswith("#") and len(text) == 7:
-        try:
-            swatch_btn.configure(fg_color=text, hover_color=text)
-        except Exception:
-            pass
+def update_swatch_live(self, swatch_btn, entry_widget, default_val):
+    normalized = normalize_hex_code(entry_widget.get())
+    target_color = normalized if normalized else (default_val or _theme_color("bg_surface"))
+    try:
+        swatch_btn.configure(fg_color=target_color, hover_color=target_color)
+    except Exception:
+        pass
+
+
+def on_entry_focus_out(self, swatch_btn, entry_widget, hue_name, tier_key, prop, default_val):
+    """Restores the property's default hexcode when a field is cleared or left invalid on focus out."""
+    normalized = normalize_hex_code(entry_widget.get())
+    final_hex = normalized if normalized else default_val
+
+    try:
+        entry_widget.delete(0, "end")
+        if final_hex:
+            entry_widget.insert(0, final_hex)
+    except Exception:
+        pass
+
+    swatch_color = final_hex if final_hex else _theme_color("bg_surface")
+    try:
+        swatch_btn.configure(fg_color=swatch_color, hover_color=swatch_color)
+    except Exception:
+        pass
+
+    if final_hex:
+        if hue_name not in self.active_themes:
+            self.active_themes[hue_name] = {}
+        if tier_key not in self.active_themes[hue_name]:
+            self.active_themes[hue_name][tier_key] = {}
+        self.active_themes[hue_name][tier_key][prop] = final_hex
+
 
 def build_editor_grid(self, hue_name):
     for widget in self.content_container.winfo_children():
@@ -110,11 +167,20 @@ def build_editor_grid(self, hue_name):
     tier_keys = ["Light", "Medium", "Dark"]
     row_idx = 0
 
-    ctk.CTkLabel(scroll_container, text="Property", font=("Arial", 11, "bold")).grid(row=row_idx, column=0,
-                                                                                     sticky="w", padx=5, pady=4)
+    header_text_color = _theme_color("text_primary")
+    prop_text_color = _theme_color("text_primary")
+    border_frame_color = _theme_color("border_color", "divider")
+    entry_bg_color = _theme_color("bg_surface")
+    entry_fg_color = _theme_color("text_primary")
+    placeholder_fg_color = _theme_color("text_secondary", "text_primary")
+
+    ctk.CTkLabel(
+        scroll_container, text="Property", font=("Arial", 11, "bold"), text_color=header_text_color
+    ).grid(row=row_idx, column=0, sticky="w", padx=5, pady=4)
     for col_idx, tier_name in enumerate(tier_keys, start=1):
-        ctk.CTkLabel(scroll_container, text=tier_name, font=("Arial", 11, "bold")).grid(row=row_idx, column=col_idx,
-                                                                                        sticky="w", padx=5, pady=4)
+        ctk.CTkLabel(
+            scroll_container, text=tier_name, font=("Arial", 11, "bold"), text_color=header_text_color
+        ).grid(row=row_idx, column=col_idx, sticky="w", padx=5, pady=4)
     row_idx += 1
 
     tiers = self.active_themes.get(hue_name, {})
@@ -127,7 +193,7 @@ def build_editor_grid(self, hue_name):
     for prop in sorted(all_props):
         ctk.CTkLabel(
             scroll_container, text=prop,
-            font=("Arial", 11)
+            font=("Arial", 11), text_color=prop_text_color
         ).grid(row=row_idx, column=0, sticky="w", padx=(5, 5), pady=3)
 
         for col_offset, tier_key in enumerate(tier_keys, start=1):
@@ -137,11 +203,12 @@ def build_editor_grid(self, hue_name):
             cell_frame = ctk.CTkFrame(scroll_container, fg_color="transparent")
             cell_frame.grid(row=row_idx, column=col_offset, padx=2, pady=3, sticky="w")
 
-            default_val = self.THEME_DEFAULTS.get(hue_name, {}).get(tier_key, {}).get(prop, "#3b82f6") if hasattr(self, 'THEME_DEFAULTS') else "#3b82f6"
-            display_val = val if val is not None and str(val).strip() != "" else ""
-            initial_color = display_val if display_val.startswith("#") else default_val
+            default_val = THEME_DEFAULTS.get(hue_name, {}).get(tier_key, {}).get(prop, "")
+            normalized_val = normalize_hex_code(val)
+            display_val = normalized_val if normalized_val else default_val
+            initial_color = display_val if display_val else _theme_color("bg_surface")
 
-            swatch_border = ctk.CTkFrame(cell_frame, fg_color="#000000", corner_radius=4)
+            swatch_border = ctk.CTkFrame(cell_frame, fg_color=border_frame_color, corner_radius=4)
             swatch_border.pack(side="left", padx=(0, 4), pady=1)
 
             swatch = ctk.CTkButton(
@@ -159,6 +226,10 @@ def build_editor_grid(self, hue_name):
             entry = ctk.CTkEntry(
                 cell_frame, width=75, height=22,
                 font=("Consolas", 11),
+                fg_color=entry_bg_color,
+                text_color=entry_fg_color,
+                placeholder_text_color=placeholder_fg_color,
+                border_color=border_frame_color,
                 validate='key' if is_active_tier else 'none',
                 validatecommand=vcmd,
                 placeholder_text=str(default_val)
@@ -169,10 +240,14 @@ def build_editor_grid(self, hue_name):
             if is_active_tier:
                 entry.bind("<FocusIn>", lambda e, en=entry, col=initial_color: self.set_active_entry(en, col))
                 entry.bind("<KeyRelease>", lambda e, s=swatch, en=entry, d_val=default_val: self.update_swatch_live(s, en, d_val))
+                entry.bind(
+                    "<FocusOut>",
+                    lambda e, s=swatch, en=entry, h=hue_name, t=tier_key, p=prop, d_val=default_val:
+                        self.on_entry_focus_out(s, en, h, t, p, d_val)
+                )
             else:
                 entry.bind("<Key>", lambda e: "break")
 
-            # Store mappings using standard keys so controller lookups succeed cleanly
             self.color_inputs[(tier_key, prop)] = entry
             self.swatch_buttons[(tier_key, prop)] = swatch
 
