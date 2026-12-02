@@ -21,10 +21,6 @@ def set_status_message(message, text_color=None):
 
 
 def start_progress(indeterminate=False):
-    """Packs the container and resets progress bar to start with stack trace debugging."""
-    import traceback
-    print("[DEBUG START_PROGRESS CALLED BY:]")
-    traceback.print_stack(limit=5)
 
     try:
         pc = getattr(state, "progress_container", None)
