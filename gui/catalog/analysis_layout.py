@@ -421,6 +421,7 @@ class AnalysisLayoutMixin:
             font=ctk.CTkFont(size=10),
             fg_color=THEME.get("bg_surface"),
             text_color=THEME.get("text_primary"),
+            placeholder_text_color=THEME.get("text_secondary"),
             border_color=THEME.get("border_ring", THEME.get("bg_surface")),
             border_width=1,
             corner_radius=6,
@@ -436,6 +437,7 @@ class AnalysisLayoutMixin:
             font=ctk.CTkFont(size=10),
             fg_color=THEME.get("bg_surface"),
             text_color=THEME.get("text_primary"),
+            placeholder_text_color=THEME.get("text_secondary"),
             border_color=THEME.get("border_ring", THEME.get("bg_surface")),
             border_width=1,
             corner_radius=6,
@@ -450,6 +452,7 @@ class AnalysisLayoutMixin:
             font=ctk.CTkFont(size=10),
             fg_color=THEME.get("bg_surface"),
             text_color=THEME.get("text_primary"),
+            placeholder_text_color=THEME.get("text_secondary"),
             border_color=THEME.get("border_ring", THEME.get("bg_surface")),
             border_width=1,
             corner_radius=6,
@@ -524,17 +527,18 @@ class AnalysisLayoutMixin:
 
         self.lbl_pgn_data_title = ctk.CTkLabel(
             self.pgn_data_header, text="Game Details", font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=THEME.get("text_secondary", "#94a3b8")
+            text_color=THEME.get("text_secondary")
         )
         self.lbl_pgn_data_title.pack(side="left")
 
         self.btn_close_pgn_data = ctk.CTkButton(
             self.pgn_data_header, text="X", width=26, height=26,
-            fg_color="transparent", text_color=THEME.get("text_secondary", "#94a3b8"),
+            fg_color="transparent", text_color=THEME.get("text_secondary"),
             hover_color=THEME.get("border_ring", THEME["bg_surface"]),
             font=ctk.CTkFont(size=15, weight="bold"),
             command=self.toggle_pgn_data_panel
         )
+
         self.btn_close_pgn_data.pack(side="right")
 
         self.pgn_data_text = ctk.CTkTextbox(

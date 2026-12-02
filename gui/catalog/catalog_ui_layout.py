@@ -5,6 +5,38 @@ from core.constants import THEME
 import gui.app_state as state
 
 
+def _bind_rounded_pill_hover(container, children, normal_fg, hover_fg, on_click=None):
+    """Applies uniform hover fill and click handling across a rounded container and its children."""
+    allowed_widgets = {container, *children}
+
+    def _set_bg(color):
+        try:
+            if container.winfo_exists():
+                container.configure(fg_color=color)
+        except Exception:
+            pass
+
+    def _on_enter(_event):
+        _set_bg(hover_fg)
+
+    def _on_leave(_event):
+        try:
+            if not container.winfo_exists():
+                return
+            x, y = container.winfo_pointerxy()
+            hovered = container.winfo_containing(x, y)
+            if hovered not in allowed_widgets:
+                _set_bg(normal_fg)
+        except Exception:
+            _set_bg(normal_fg)
+
+    for widget in allowed_widgets:
+        widget.bind("<Enter>", _on_enter, add="+")
+        widget.bind("<Leave>", _on_leave, add="+")
+        if on_click is not None:
+            widget.bind("<Button-1>", on_click, add="+")
+
+
 class CatalogUIMixin:
     def _build_ui(self):
         self.grid_rowconfigure(0, weight=1)
@@ -113,11 +145,12 @@ class CatalogUIMixin:
         # 3. Main Results Display Area (Full Width)
         self.cards_scroll_frame = ctk.CTkScrollableFrame(
             self.master_container,
-            fg_color=THEME.get("bg_surface"),
+            fg_color=THEME.get("bg_panel"),
             scrollbar_button_color=THEME.get("btn_initial"),
-            scrollbar_button_hover_color=THEME.get("btn_initial"),
+            scrollbar_button_hover_color=THEME.get("btn_hover"),
             corner_radius=6,
-            border_width=0
+            border_color=THEME.get("border_color"),
+            border_width=1
         )
         self.cards_scroll_frame.grid(row=2, column=0, sticky="nsew", padx=12, pady=(0, 10))
         self.cards_scroll_frame.grid_columnconfigure(0, weight=1)
@@ -243,13 +276,22 @@ class CatalogUIMixin:
             self.lbl_tag_count.configure(text=f"Opening: {self.active_opening_filter or 'All'}")
             return
 
+        panel_bg = THEME.get("bg_panel", "#591010")
+        surface_bg = THEME.get("bg_surface", "#7f1d1d")
+        elevated_bg = THEME.get("bg_elevated", THEME.get("progress_bg", surface_bg))
+        recessed_bg = THEME.get("bg_recessed", panel_bg)
+        pill_bg = THEME.get("pill_bg", THEME.get("btn_initial", "#951f1f"))
+        pill_hover = THEME.get("pill_hover", THEME.get("btn_hover", "#d52020"))
+        pill_border = THEME.get("pill_border", THEME.get("border_color", "#ef4444"))
+
         for op_name, items in grouped_by_opening.items():
             total_opening_games = sum(len(it.get("instances", [])) for it in items)
 
+            # Layer 1: Opening card sits on surface_bg with a crisp border
             op_frame = ctk.CTkFrame(
                 self.cards_scroll_frame,
-                fg_color=THEME.get("progress_bg"),
-                border_color=THEME.get("border_color"),
+                fg_color=surface_bg,
+                border_color=pill_border,
                 border_width=1,
                 corner_radius=8
             )
@@ -262,22 +304,13 @@ class CatalogUIMixin:
 
             ctk.CTkLabel(
                 header_inner,
-                text=op_name,
+                text=f"{op_name} ({total_opening_games} games)",
                 anchor="w",
                 font=("Arial", 13, "bold"),
-                text_color=THEME.get("text_primary")
+                text_color=THEME.get("text_primary", "#ffffff"),
+                fg_color="transparent"
             ).grid(row=0, column=0, sticky="w")
 
-            ctk.CTkLabel(
-                header_inner,
-                text=f"{total_opening_games} games",
-                font=("Arial", 11, "bold"),
-                text_color=THEME.get("text_primary"),
-                fg_color=THEME.get("bg_surface"),
-                corner_radius=4,
-                padx=8,
-                pady=2
-            ).grid(row=0, column=1, sticky="e")
 
             content_container = ctk.CTkFrame(op_frame, fg_color="transparent")
             content_container.pack(fill="x", padx=8, pady=(0, 6))
@@ -295,27 +328,28 @@ class CatalogUIMixin:
                 is_expanded = group_key in self.expanded_groups
                 sub_expand = "▼" if is_expanded else "▶"
 
+                # Layer 2: Single rounded variation pill spanning both label and ECO badge
                 row_container = ctk.CTkFrame(
                     content_container,
-                    fg_color=THEME.get("bg_surface"),
+                    fg_color=pill_bg,
+                    border_color=THEME.get("border_color"),
+                    border_width=1,
                     corner_radius=6,
-                    height=32
+                    height=36
                 )
-                row_container.pack(fill="x", padx=2, pady=2)
+                row_container.pack(fill="x", padx=2, pady=(3, 4))
                 row_container.grid_columnconfigure(0, weight=1)
+                row_container.grid_propagate(False)
 
-                row_btn = ctk.CTkButton(
+                row_label = ctk.CTkLabel(
                     row_container,
-                    text=f" {sub_expand} {variation} ({len(instances)} games)",
+                    text=f"  {sub_expand}  {variation} ({len(instances)} games)",
                     anchor="w",
                     fg_color="transparent",
-                    hover_color=THEME.get("btn_hover"),
                     text_color=THEME.get("text_primary"),
-                    font=("Arial", 12, "bold"),
-                    height=30,
-                    corner_radius=6
+                    font=("Arial", 12, "bold")
                 )
-                row_btn.grid(row=0, column=0, sticky="nsew", padx=2)
+                row_label.grid(row=0, column=0, sticky="nsew", padx=(6, 4), pady=4)
 
                 eco_chip = ctk.CTkLabel(
                     row_container,
@@ -323,28 +357,35 @@ class CatalogUIMixin:
                     font=("Arial", 11, "bold"),
                     text_color=THEME.get("text_primary"),
                     fg_color=THEME.get("bg_panel"),
-                    corner_radius=3,
-                    padx=6,
-                    pady=1
+                    corner_radius=4,
+                    padx=8,
+                    pady=2
                 )
-                eco_chip.grid(row=0, column=1, padx=8, sticky="e")
+                eco_chip.grid(row=0, column=1, padx=(4, 8), pady=4, sticky="e")
 
-                def handle_single_click(e, gk=group_key):
+                def handle_single_click(_e, gk=group_key):
                     if hasattr(self, "_click_timer") and self._click_timer:
                         self.after_cancel(self._click_timer)
                     self._click_timer = self.after(250, lambda: self.toggle_group_expansion(gk))
 
-                row_btn.bind("<Button-1>", handle_single_click)
+                _bind_rounded_pill_hover(
+                    container=row_container,
+                    children=[row_label, eco_chip],
+                    normal_fg=pill_bg,
+                    hover_fg=pill_hover,
+                    on_click=handle_single_click,
+                )
 
                 if is_expanded:
+                    # Layer 3: Expanded games drawer uses elevated_bg with a distinct border
                     sub_container = ctk.CTkFrame(
                         content_container,
-                        fg_color=THEME.get("progress_bg"),
+                        fg_color=elevated_bg,
                         corner_radius=6,
-                        border_color=THEME.get("border_color"),
+                        border_color=pill_border,
                         border_width=1
                     )
-                    sub_container.pack(fill="x", padx=16, pady=(2, 6))
+                    sub_container.pack(fill="x", padx=14, pady=(2, 6))
                     sub_container.grid_columnconfigure(0, weight=1)
 
                     current_limit = self.group_display_limits.get(group_key, 15)
@@ -365,10 +406,11 @@ class CatalogUIMixin:
                             text=f"• {matchup_text}",
                             anchor="w",
                             fg_color="transparent",
-                            hover_color=THEME.get("bg_surface"),
-                            text_color=THEME.get("text_primary"),
+                            hover_color=pill_hover,
+                            text_color=THEME.get("text_primary", "#ffffff"),
                             font=("Arial", 11, "bold"),
-                            height=26,
+                            corner_radius=6,
+                            height=28,
                             command=lambda idata=item_data, game_inst=inst: self.on_game_click(idata, game_inst)
                         )
                         game_btn.pack(fill="x", padx=6, pady=2)
@@ -385,11 +427,12 @@ class CatalogUIMixin:
                             sub_container,
                             text=f"↓ Load More ({remaining} remaining)...",
                             anchor="center",
-                            fg_color=THEME.get("bg_surface"),
-                            hover_color=THEME.get("btn_hover"),
-                            text_color=THEME.get("text_primary"),
+                            fg_color=pill_bg,
+                            hover_color=pill_hover,
+                            text_color=THEME.get("text_primary", "#ffffff"),
                             font=("Arial", 11, "bold"),
-                            height=26,
+                            corner_radius=6,
+                            height=28,
                             command=load_more_games
                         )
                         more_btn.pack(fill="x", padx=10, pady=6)
