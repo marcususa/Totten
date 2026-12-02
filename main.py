@@ -1,15 +1,46 @@
 # main.py
-
-import sys
+import json
 import os
+import sys
 import time
 from pathlib import Path
-from core.constants import THEME
 
 # Add the project root directory to Python's module search path to ensure robust absolute imports
 ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
+
+from core.constants import THEME
+
+
+def initialize_dynamic_theme():
+    """Loads custom mixed or active theme dictionaries from user_themes.json into core.constants.THEME."""
+    user_themes_file = ROOT_DIR / "user_themes.json"
+    if user_themes_file.exists():
+        try:
+            with open(user_themes_file, "r", encoding="utf-8") as f:
+                u_data = json.load(f)
+            custom_themes = u_data.get("custom_themes")
+            active_hue = u_data.get("last_active_hue")
+            active_tier = u_data.get("last_active_tier", "Dark")
+            active_dict = (
+                u_data.get("custom_mixed_theme")
+                or (
+                    custom_themes.get(active_hue, {}).get(active_tier)
+                    if isinstance(custom_themes, dict) and active_hue
+                    else None
+                )
+                or u_data.get("active_theme")
+            )
+            if isinstance(active_dict, dict) and active_dict:
+                # Update the imported THEME dictionary in-place with our custom/mixed variables
+                THEME.update(active_dict)
+                print(f"[THEME] Loaded dynamic theme containing {len(active_dict)} variables.")
+        except Exception as e:
+            print(f"[THEME] Error loading dynamic theme into constants: {e}")
+
+
+initialize_dynamic_theme()
 
 import tkinter as tk
 import customtkinter as ctk
@@ -21,6 +52,7 @@ from gui.chess_board import ChessBoardWidget
 from gui.mixed_collections.mixed_core import MixedAnalysis
 from gui.mixed_collections.edit_core import EditWorkspace
 from gui.mixed_collections.edit_constants import load_categories_config
+
 
 class Totten(ctk.CTk):
     def __init__(self, *args, **kwargs):
@@ -239,27 +271,7 @@ class Totten(ctk.CTk):
                 state.calendar_workspace.update_date_display()
 
 
-import json
-
-def initialize_dynamic_theme():
-    """Loads custom mixed or active theme dictionaries from user_themes.json into core.constants.THEME."""
-    user_themes_file = ROOT_DIR / "user_themes.json"
-    if user_themes_file.exists():
-        try:
-            with open(user_themes_file, "r", encoding="utf-8") as f:
-                u_data = json.load(f)
-                active_dict = u_data.get("custom_mixed_theme") or u_data.get("active_theme")
-                if isinstance(active_dict, dict) and active_dict:
-                    # Update the imported THEME dictionary in-place with our custom/mixed variables
-                    THEME.update(active_dict)
-                    print(f"[THEME] Loaded dynamic theme containing {len(active_dict)} variables.")
-        except Exception as e:
-            print(f"[THEME] Error loading dynamic theme into constants: {e}")
-
 if __name__ == "__main__":
-    # Load any saved custom/mixed theme before creating the root app instance
-    initialize_dynamic_theme()
-
     ctk.set_appearance_mode("Dark")
     ctk.set_default_color_theme("blue")
 
