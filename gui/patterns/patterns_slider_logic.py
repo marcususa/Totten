@@ -25,7 +25,7 @@ class PatternsSliderLogicMixin:
         self._slider_timer = None
         self._updating_sliders = False
 
-        self.slider_1_val = ctk.IntVar(value=1)
+        self.slider_1_val = ctk.IntVar(value=6)
         self.slider_2_val = ctk.IntVar(value=11)
         self.slider_3_val = ctk.IntVar(value=26)
         self.piece_buttons = {}
@@ -44,10 +44,10 @@ class PatternsSliderLogicMixin:
             ("br", "Black Rook"), ("bq", "Black Queen"), ("bk", "Black King"),
         ]
 
-        btn_initial = THEME.get("btn_initial", "#1e3a8a")
-        btn_hover = THEME.get("btn_hover", "#2e4a8c")
-        border_col = THEME.get("border_color", "#334155")
-        text_pri = THEME.get("text_primary", "#ffffff")
+        btn_initial = THEME.get("btn_initial")
+        btn_hover = THEME.get("btn_hover")
+        border_col = THEME.get("border_color")
+        text_pri = THEME.get("text_primary")
 
         for code, tooltip in pieces:
             btn = ctk.CTkButton(
@@ -85,10 +85,11 @@ class PatternsSliderLogicMixin:
             width=140,
             height=32,
             font=("Arial", 11),
-            fg_color=THEME.get("bg_surface", "#1e293b"),
+            fg_color=THEME.get("bg_surface"),
             text_color=text_pri,
             border_color=border_col
         )
+
         self.move_entry.pack(side="left", padx=(10, 4))
 
         self.submit_btn = ctk.CTkButton(
@@ -164,7 +165,18 @@ class PatternsSliderLogicMixin:
         raw_target_move = getattr(self, "specific_move_filter", "").strip().lower().replace("+", "").replace("#", "")
 
         for game in self.all_games_cache:
-            total_moves = int(game["ply_count"] / 2)
+            ply_count = game.get("ply_count", 0) or 0
+            resolved = game.get("game_object")
+            has_mainline = bool(
+                resolved and hasattr(resolved, "mainline_moves") and any(True for _ in resolved.mainline_moves())
+            )
+
+            if ply_count <= 0 and not has_mainline:
+                continue
+
+            total_moves = int(ply_count / 2)
+            if total_moves <= 0 and not has_mainline:
+                continue
 
             if raw_target_move:
                 resolved = game.get("game_object")
@@ -215,25 +227,25 @@ class PatternsSliderLogicMixin:
                     if game not in tier_3:
                         tier_3.append(game)
 
-        border_col = THEME.get("border_color", "#334155")
-        text_pri = THEME.get("text_primary", "#ffffff")
-        btn_initial = THEME.get("btn_initial", "#1e3a8a")
+        border_col = THEME.get("border_color")
+        text_pri = THEME.get("text_primary")
+        surface_bg = THEME.get("bg_surface")
 
         self.aggregated_tiers = {
             "tier1": {
                 "label": f"Opening (Moves {s1} – {s2 - 1})",
                 "games": tier_1,
-                "theme": {"bg": btn_initial, "border": border_col, "fg": text_pri},
+                "theme": {"bg": surface_bg, "border": border_col, "fg": text_pri},
             },
             "tier2": {
                 "label": f"Middlegame (Moves {s2} – {s3 - 1})",
                 "games": tier_2,
-                "theme": {"bg": btn_initial, "border": border_col, "fg": text_pri},
+                "theme": {"bg": surface_bg, "border": border_col, "fg": text_pri},
             },
             "tier3": {
                 "label": f"Endgame / Remainder (Moves {s3}+)",
                 "games": tier_3,
-                "theme": {"bg": btn_initial, "border": border_col, "fg": text_pri},
+                "theme": {"bg": surface_bg, "border": border_col, "fg": text_pri},
             },
         }
 

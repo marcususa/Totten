@@ -86,6 +86,8 @@ class PatternsLoaderMixin:
                             "piece_plies": piece_plies,
                         })
                         idx += 1
+
+
             elif self.db_path.exists():
                 con = connect_db(self.db_path, read_only=True)
                 if table_exists(con, "catalog_headers"):

@@ -202,18 +202,18 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
         for widget in self.cards_scroll_frame.winfo_children():
             widget.destroy()
 
-        panel_bg = THEME.get("bg_panel", "#172134")
-        surface_bg = THEME.get("bg_surface", "#1e293b")
+        panel_bg = THEME.get("bg_panel")
+        surface_bg = THEME.get("bg_surface")
+        border_col = THEME.get("border_color")
+        hover_col = THEME.get("btn_hover")
         text_col = _theme_text_color()
-        btn_initial = THEME.get("btn_initial", "#1e3a8a")
 
-        # Show instructions only until the user selects a piece or submits a move filter
         has_filtered = bool(getattr(self, "selected_piece_filter", None) or getattr(self, "specific_move_filter", ""))
 
         if not has_filtered:
             inst_lbl = ctk.CTkLabel(
                 self.cards_scroll_frame,
-                text="1. Select piece,  2. Give exact move, or click \"Submit Filter\"",
+                text="1. Select piece, 2. Give exact move, or click \"Submit Filter\"",
                 font=("Arial", 11, "bold"),
                 text_color=text_col,
                 anchor="w",
@@ -222,7 +222,6 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
             )
             inst_lbl.pack(fill="x", padx=4, pady=(0, 4))
 
-        # Render categorized game tiers below
         for t_key, t_data in self.aggregated_tiers.items():
             games = t_data["games"]
             theme = t_data["theme"]
@@ -231,9 +230,9 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
 
             tier_frame = ctk.CTkFrame(
                 self.cards_scroll_frame,
-                fg_color=panel_bg,
-                border_color=theme.get("border", THEME.get("border_color", "#334155")),
-                border_width=2,
+                fg_color=theme.get("bg", surface_bg),
+                border_color=theme.get("border", border_col),
+                border_width=1,
                 corner_radius=8,
             )
             tier_frame.pack(fill="x", expand=True, padx=2, pady=6)
@@ -241,55 +240,91 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
 
             header_btn = ctk.CTkButton(
                 tier_frame,
-                text=f"{arrow} {t_data['label']} ({len(games)} games)",
+                text=f"{arrow}  {t_data['label']} ({len(games)} games)",
                 anchor="w",
-                fg_color=theme.get("bg", btn_initial),
-                hover_color=theme.get("border", THEME.get("btn_hover", "#2e4a8c")),
-                text_color=text_col,
-                font=("Arial", 12, "bold"),
-                height=36,
-                corner_radius=4,
+                fg_color="transparent",
+                hover_color=hover_col,
+                text_color=theme.get("fg", text_col),
+                font=("Arial", 13, "bold"),
+                height=38,
+                corner_radius=6,
                 command=lambda tk=t_key: self.toggle_tier_collapse(tk),
             )
-            header_btn.pack(fill="x", padx=4, pady=4)
+            header_btn.pack(fill="x", padx=6, pady=4)
 
             if not is_collapsed:
                 preview_container = ctk.CTkFrame(tier_frame, fg_color="transparent")
-                preview_container.pack(fill="x", expand=True, padx=8, pady=(0, 6))
+                preview_container.pack(fill="x", expand=True, padx=10, pady=(0, 8))
                 preview_container.grid_columnconfigure(0, weight=1)
 
                 for g in games[:5]:
                     headers = g.get("headers", {})
                     white = headers.get("White", "Unknown")
                     black = headers.get("Black", "Unknown")
-                    eco = headers.get("ECO", "A00")
+                    eco = headers.get("ECO", "???")
 
-                    game_btn = ctk.CTkButton(
+                    row_container = ctk.CTkFrame(
                         preview_container,
-                        text=f" {eco} | {white} vs {black}",
-                        anchor="w",
-                        fg_color=surface_bg,
-                        hover_color=THEME.get("btn_hover", "#2e4a8c"),
-                        text_color=text_col,
-                        font=("Arial", 11),
-                        height=28,
-                        command=lambda game_item=g: self.send_tier_games_to_analysis(game_item),
+                        fg_color=panel_bg,
+                        border_color=border_col,
+                        border_width=1,
+                        corner_radius=6,
+                        height=36,
                     )
-                    game_btn.pack(fill="x", padx=2, pady=1)
+                    row_container.pack(fill="x", padx=2, pady=(3, 4))
+                    row_container.grid_columnconfigure(0, weight=1)
+                    row_container.grid_propagate(False)
+
+                    row_label = ctk.CTkLabel(
+                        row_container,
+                        text=f"  {white} vs {black}",
+                        anchor="w",
+                        fg_color="transparent",
+                        text_color=text_col,
+                        font=("Arial", 12, "bold"),
+                    )
+                    row_label.grid(row=0, column=0, sticky="nsew", padx=(6, 4), pady=4)
+
+                    eco_chip = ctk.CTkLabel(
+                        row_container,
+                        text=f"ECO {eco}",
+                        font=("Arial", 11, "bold"),
+                        text_color=text_col,
+                        fg_color=surface_bg,
+                        corner_radius=4,
+                        padx=8,
+                        pady=2,
+                    )
+                    eco_chip.grid(row=0, column=1, padx=(4, 8), pady=4, sticky="e")
+
+                    def on_enter(_e, rc=row_container):
+                        rc.configure(fg_color=hover_col)
+
+                    def on_leave(_e, rc=row_container):
+                        rc.configure(fg_color=panel_bg)
+
+                    def on_click(_e, game_item=g):
+                        self.send_tier_games_to_analysis(game_item)
+
+                    for widget in (row_container, row_label, eco_chip):
+                        widget.bind("<Enter>", on_enter)
+                        widget.bind("<Leave>", on_leave)
+                        widget.bind("<Button-1>", on_click)
 
                 if len(games) > 5:
                     more_btn = ctk.CTkButton(
                         preview_container,
-                        text=f" ... and {len(games) - 5} more games. Click to open all.",
+                        text=f"  ... and {len(games) - 5} more games. Click to open all.",
                         anchor="w",
                         fg_color="transparent",
-                        hover_color=THEME.get("btn_hover", "#2e4a8c"),
+                        hover_color=hover_col,
                         text_color=text_col,
-                        font=("Arial", 10),
-                        height=24,
+                        font=("Arial", 11, "bold"),
+                        height=28,
+                        corner_radius=6,
                         command=lambda tk=t_key: self.send_tier_to_analysis(tk),
                     )
-                    more_btn.pack(fill="x", padx=2, pady=2)
+                    more_btn.pack(fill="x", padx=2, pady=(4, 0))
 
         spacer = ctk.CTkFrame(
             self.cards_scroll_frame, fg_color="transparent", height=40
@@ -304,8 +339,18 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
 
         full_tier_games = []
         for t_data in self.aggregated_tiers.values():
-            if game_data in t_data.get("games", []):
-                full_tier_games = t_data["games"]
+            tier_games = [
+                g for g in t_data.get("games", [])
+                if g.get("ply_count", 0) > 0
+                   or any(bool(plies) for plies in (g.get("piece_plies") or {}).values())
+                   or bool(
+                    g.get("game_object")
+                    and hasattr(g.get("game_object"), "mainline_moves")
+                    and any(True for _ in g.get("game_object").mainline_moves())
+                )
+            ]
+            if game_data in tier_games:
+                full_tier_games = tier_games
                 break
 
         if not full_tier_games:
