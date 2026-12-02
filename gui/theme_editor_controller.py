@@ -9,15 +9,18 @@ from gui.theme_editor_view import normalize_hex_code
 
 def detect_active_hue(self):
     if not USER_THEMES_FILE.exists():
-        return None, "Medium"
+        return "Yellow", "Dark"
     try:
         with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
             user_data = json.load(f)
-            if isinstance(user_data, dict) and "last_active_hue" in user_data:
-                return user_data["last_active_hue"], user_data.get("last_active_tier", "Medium")
+        if isinstance(user_data, dict):
+            hue = user_data.get("last_active_hue") or user_data.get("active_hue")
+            tier = user_data.get("last_active_tier") or user_data.get("active_tier")
+            if hue:
+                return hue, tier if tier in ("Light", "Medium", "Dark") else "Dark"
     except Exception as e:
         print(f"[THEME EDITOR] Error detecting active hue: {e}")
-    return None, "Medium"
+    return "Yellow", "Dark"
 
 
 def apply_preview_to_active(self):
@@ -103,6 +106,7 @@ def sync_current_view_to_memory(self):
             except Exception as e:
                 print(f"[THEME EDITOR] Error syncing variable {key}: {e}")
 
+
 def reset_to_defaults(self):
     """Resets the current active hue/tier back to the master theme_defaults.json values."""
     hue = self.selected_hue_var.get()
@@ -119,6 +123,7 @@ def reset_to_defaults(self):
         # Rebuild the grid to reflect the reset values instantly
         self.build_editor_grid(hue)
         print(f"[THEME EDITOR] Reset {hue} ({tier}) to default values.")
+
 
 def save_user_themes(self):
     """Saves current theme customizations to user_themes.json and restarts the app to apply changes instantly."""

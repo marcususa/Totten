@@ -9,6 +9,9 @@ from gui.theme_editor_layout import THEME_DEFAULTS
 
 HEX_PATTERN = re.compile(r"^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$")
 
+DARK_BG = "#2b2b2b"
+DARK_RING = "#3f434a"
+
 
 def _theme_color(key, fallback_key="text_primary"):
     """Resolves a theme color from THEME without hardcoded hex values."""
@@ -113,7 +116,7 @@ def validate_hex_input(self, proposed_text):
 
 def update_swatch_live(self, swatch_btn, entry_widget, default_val):
     normalized = normalize_hex_code(entry_widget.get())
-    target_color = normalized if normalized else (default_val or _theme_color("bg_surface"))
+    target_color = normalized if normalized else (default_val or DARK_BG)
     try:
         swatch_btn.configure(fg_color=target_color, hover_color=target_color)
     except Exception:
@@ -132,7 +135,7 @@ def on_entry_focus_out(self, swatch_btn, entry_widget, hue_name, tier_key, prop,
     except Exception:
         pass
 
-    swatch_color = final_hex if final_hex else _theme_color("bg_surface")
+    swatch_color = final_hex if final_hex else DARK_BG
     try:
         swatch_btn.configure(fg_color=swatch_color, hover_color=swatch_color)
     except Exception:
@@ -167,19 +170,12 @@ def build_editor_grid(self, hue_name):
     tier_keys = ["Light", "Medium", "Dark"]
     row_idx = 0
 
-    header_text_color = _theme_color("text_primary")
-    prop_text_color = _theme_color("text_primary")
-    border_frame_color = _theme_color("border_color", "divider")
-    entry_bg_color = _theme_color("bg_surface")
-    entry_fg_color = _theme_color("text_primary")
-    placeholder_fg_color = _theme_color("text_secondary", "text_primary")
-
     ctk.CTkLabel(
-        scroll_container, text="Property", font=("Arial", 11, "bold"), text_color=header_text_color
+        scroll_container, text="Property", font=("Arial", 11, "bold")
     ).grid(row=row_idx, column=0, sticky="w", padx=5, pady=4)
     for col_idx, tier_name in enumerate(tier_keys, start=1):
         ctk.CTkLabel(
-            scroll_container, text=tier_name, font=("Arial", 11, "bold"), text_color=header_text_color
+            scroll_container, text=tier_name, font=("Arial", 11, "bold")
         ).grid(row=row_idx, column=col_idx, sticky="w", padx=5, pady=4)
     row_idx += 1
 
@@ -193,7 +189,7 @@ def build_editor_grid(self, hue_name):
     for prop in sorted(all_props):
         ctk.CTkLabel(
             scroll_container, text=prop,
-            font=("Arial", 11), text_color=prop_text_color
+            font=("Arial", 11)
         ).grid(row=row_idx, column=0, sticky="w", padx=(5, 5), pady=3)
 
         for col_offset, tier_key in enumerate(tier_keys, start=1):
@@ -206,30 +202,27 @@ def build_editor_grid(self, hue_name):
             default_val = THEME_DEFAULTS.get(hue_name, {}).get(tier_key, {}).get(prop, "")
             normalized_val = normalize_hex_code(val)
             display_val = normalized_val if normalized_val else default_val
-            initial_color = display_val if display_val else _theme_color("bg_surface")
-
-            swatch_border = ctk.CTkFrame(cell_frame, fg_color=border_frame_color, corner_radius=4)
-            swatch_border.pack(side="left", padx=(0, 4), pady=1)
+            initial_color = display_val if display_val else DARK_BG
 
             swatch = ctk.CTkButton(
-                swatch_border, text="", width=20, height=16,
+                cell_frame, text="", width=20, height=16,
                 fg_color=initial_color,
                 hover_color=initial_color,
+                border_width=0,
                 corner_radius=2,
                 state="disabled"
             )
-            swatch.pack(padx=1, pady=1)
+            swatch.pack(side="left", padx=(0, 4), pady=1)
 
             is_active_tier = (tier_key == active_tier)
 
             vcmd = (self.register(self.validate_hex_input), '%P') if is_active_tier else None
             entry = ctk.CTkEntry(
                 cell_frame, width=75, height=22,
-                font=("Consolas", 11),
-                fg_color=entry_bg_color,
-                text_color=entry_fg_color,
-                placeholder_text_color=placeholder_fg_color,
-                border_color=border_frame_color,
+                font=("Consolas", 12, "bold"),
+                fg_color=DARK_BG,
+                border_color=DARK_RING,
+                border_width=1,
                 validate='key' if is_active_tier else 'none',
                 validatecommand=vcmd,
                 placeholder_text=str(default_val)
