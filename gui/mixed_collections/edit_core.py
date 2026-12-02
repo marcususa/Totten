@@ -60,9 +60,9 @@ class EditWorkspace(
         if isinstance(mixed_state, dict):
             mixed_state["current_engine"] = self.current_engine
 
-        # Filter box selection states (tracking filled square status for B, R, S, ALL)
-        self.cc_filters = {"B": False, "R": False, "S": False, "ALL": True}
-        self.lich_filters = {"B": False, "R": False, "S": False, "ALL": True}
+        # Unified time-control filter states (supports specific modes or All)
+        self.cc_filters = {"Blitz": False, "Rapid": False, "Standard": False, "All": True}
+        self.lich_filters = {"Blitz": False, "Rapid": False, "Standard": False, "All": True}
 
         # Initialize base state values before UI building
         numbered_cats = self._get_numbered_categories()
@@ -107,8 +107,8 @@ class EditWorkspace(
             try:
                 with open(self.CONFIG_FILE, "r") as f:
                     data = json.load(f)
-                if isinstance(data, dict):
-                    return data
+                    if isinstance(data, dict):
+                        return data
             except Exception as e:
                 print(f"[DEBUG] Error loading accounts config: {e}")
         return {"chess_com": None, "lichess": None, "current_engine": "Stockfish"}

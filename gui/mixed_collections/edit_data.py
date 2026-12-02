@@ -11,40 +11,49 @@ import gui.app_state as state
 class EditDataMixin:
     """Handles network requests, background workers, filter states, and table updates."""
 
-    def _save_cc_account(self):
-        username = self.entry_cc_username.get().strip()
-        if username:
-            self.cc_saved_username = username
-            self.cc_input_row.pack_forget()
-            self.btn_cc_quick.configure(text=f"{username}")
-            self.cc_active_frame.pack(fill="x", pady=(2, 0))
-            print(f"[DEBUG ACCOUNT] Registered Chess.com quick-button for: {username}")
+    def _toggle_shared_filter(self, mode):
+        is_checked = bool(self.filter_vars[mode].get())
 
-    def _save_lich_account(self):
-        username = self.entry_lich_username.get().strip()
-        if username:
-            self.lich_saved_username = username
-            self.lich_input_row.pack_forget()
-            self.btn_lich_quick.configure(text=f"{username}")
-            self.lich_active_frame.pack(fill="x", pady=(2, 0))
-            print(f"[DEBUG ACCOUNT] Registered Lichess quick-button for: {username}")
+        if mode == "All":
+            if is_checked:
+                for m in ("Blitz", "Rapid", "Standard"):
+                    self.filter_vars[m].set(False)
+            else:
+                # Ensure at least one option stays active if All is unchecked with no specifics
+                if not any(self.filter_vars[m].get() for m in ("Blitz", "Rapid", "Standard")):
+                    self.filter_vars["All"].set(True)
+        else:
+            if is_checked:
+                self.filter_vars["All"].set(False)
+            elif not any(self.filter_vars[m].get() for m in ("Blitz", "Rapid", "Standard")):
+                # Revert to All if user unchecks the last specific time control
+                self.filter_vars["All"].set(True)
+
+        synced = {m: bool(self.filter_vars[m].get()) for m in ("Blitz", "Rapid", "Standard", "All")}
+        self.cc_filters = dict(synced)
+        self.lich_filters = dict(synced)
 
     def _toggle_cc_filter(self, mode):
-        self.cc_filters[mode] = not self.cc_filters[mode]
-        for m, lbl in self.cc_box_labels.items():
-            symbol = '■' if self.cc_filters[m] else '□'
-            lbl.configure(text=symbol)
+        if hasattr(self, "filter_vars") and mode in self.filter_vars:
+            self.filter_vars[mode].set(not self.filter_vars[mode].get())
+            self._toggle_shared_filter(mode)
+        else:
+            self.cc_filters[mode] = not self.cc_filters.get(mode, False)
 
     def _toggle_lich_filter(self, mode):
-        current = self.lich_filters.get(mode, False)
-        self.lich_filters[mode] = not current
+        if hasattr(self, "filter_vars") and mode in self.filter_vars:
+            self.filter_vars[mode].set(not self.filter_vars[mode].get())
+            self._toggle_shared_filter(mode)
+        else:
+            self.lich_filters[mode] = not self.lich_filters.get(mode, False)
 
     def _quick_fetch_cc_last(self):
         if self.cc_saved_username:
             print(f"[DEBUG CHESS.COM] Fetching last game for quick button: {self.cc_saved_username}")
+            all_filters = {"Blitz": True, "Rapid": True, "Standard": True, "All": True}
             threading.Thread(
                 target=self._worker_fetch_chess_com_batch,
-                args=(self.cc_saved_username, {"B": True, "R": True, "S": True, "ALL": True}, 1),
+                args=(self.cc_saved_username, all_filters, 1),
                 daemon=True
             ).start()
 
@@ -53,7 +62,7 @@ class EditDataMixin:
             print(f"[DEBUG CHESS.COM] Batch download (last 100) for {self.cc_saved_username} with filters: {self.cc_filters}")
             threading.Thread(
                 target=self._worker_fetch_chess_com_batch,
-                args=(self.cc_saved_username, self.cc_filters, 100),
+                args=(self.cc_saved_username, dict(self.cc_filters), 100),
                 daemon=True
             ).start()
 
@@ -127,14 +136,16 @@ class EditDataMixin:
                             game_obj.headers["Black"] = g_data.get("black", {}).get("username", username)
                             game_obj.headers["Result"] = "*"
 
-                        if not filters.get("ALL", True):
-                            tc = game_obj.headers.get("TimeControl", "").lower()
+                        if not filters.get("All", True):
+                            tc_class = str(g_data.get("time_class", "")).lower()
+                            tc_header = game_obj.headers.get("TimeControl", "").lower()
+                            tc = f"{tc_class} {tc_header}"
                             match_mode = False
-                            if filters.get("B") and ("blitz" in tc or "bullet" in tc):
+                            if filters.get("Blitz") and ("blitz" in tc or "bullet" in tc):
                                 match_mode = True
-                            if filters.get("R") and "rapid" in tc:
+                            if filters.get("Rapid") and "rapid" in tc:
                                 match_mode = True
-                            if filters.get("S") and ("classical" in tc or "standard" in tc):
+                            if filters.get("Standard") and ("classical" in tc or "standard" in tc or "daily" in tc):
                                 match_mode = True
                             if not match_mode:
                                 continue
@@ -192,18 +203,18 @@ class EditDataMixin:
                         game_obj.headers["Black"] = b_name
                         game_obj.headers["Result"] = res
 
-                        moves_str = g.get("moves", "")
-                        if moves_str:
-                            board = game_obj.board()
-                            node = game_obj
-                            for uci_move in moves_str.split():
-                                try:
-                                    move = chess.Move.from_uci(uci_move)
-                                    if move in board.legal_moves:
-                                        board.push(move)
-                                        node = node.add_variation(move)
-                                except Exception:
-                                    break
+                    moves_str = g.get("moves", "")
+                    if moves_str:
+                        board = game_obj.board()
+                        node = game_obj
+                        for uci_move in moves_str.split():
+                            try:
+                                move = chess.Move.from_uci(uci_move)
+                                if move in board.legal_moves:
+                                    board.push(move)
+                                    node = node.add_variation(move)
+                            except Exception:
+                                break
 
                     parsed.append(game_obj)
 
