@@ -4,8 +4,6 @@ Totten is a chess program that catalogs imported games. It catalogs these games 
 
 Future development will include the exploration of relationships between chess patterns and music theory.
 
-To do: os.execv to UI refresh in stages, patterns evaluation, catalog search themes with UI refresh update, catalog and mixed collection engine analysis updates with UI refresh update, mixed collections default games, sidebar, and third column updates along with UI refresh update, patterns selection theme with UI refresh update
-
 If interested or you have any questions, you can reach out to me at the following email address.
 
 progrockfrog@yahoo.com
