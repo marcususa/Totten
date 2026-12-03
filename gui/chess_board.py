@@ -457,32 +457,37 @@ class ChessBoardWidget(ctk.CTkFrame):
                 self.popout_board.render_board()
 
     def render_board(self):
+        import core.constants as const
+        active_theme = const.THEME if isinstance(const.THEME, dict) else THEME
+
         self.canvas.delete("all")
         self._canvas_images = []
 
-        bg_surface = THEME.get("bg_surface", "#1e293b")
-        light_color = THEME.get("light_square", "#f0d9b5")
-        dark_color = THEME.get("dark_square", "#b58863")
-        default_highlight = THEME.get("border_color", "#ea580c")
-        highlight_color = THEME.get("btn_hover", default_highlight)
-        border_color = THEME.get("border_color", bg_surface)
+        bg_surface = active_theme.get("bg_surface", "#1e293b")
+        light_color = active_theme.get("light_square", "#f0d9b5")
+        dark_color = active_theme.get("dark_square", "#b58863")
+        default_highlight = active_theme.get("border_color", "#ea580c")
+        highlight_color = active_theme.get("btn_hover", default_highlight)
+        border_color = active_theme.get("border_color", bg_surface)
+        bg_disabled = bool(active_theme.get("board_bg_disabled", False))
 
         board_pixel_size = self.square_size * 8
 
         bg_img_file = None
-        configured_bg = THEME.get("board_bg_image")
-        if configured_bg:
-            candidate_cfg = Path(configured_bg)
-            if not candidate_cfg.is_absolute():
-                candidate_cfg = ROOT_DIR / candidate_cfg
-            if candidate_cfg.exists():
-                bg_img_file = candidate_cfg
-        elif "board_bg_image" not in THEME:
-            for ext in [".png", ".jpg", ".jpeg", ".bmp", ".gif"]:
-                candidate = ROOT_DIR / f"board_background{ext}"
-                if candidate.exists():
-                    bg_img_file = candidate
-                    break
+        if not bg_disabled:
+            configured_bg = active_theme.get("board_bg_image")
+            if configured_bg:
+                candidate_cfg = Path(configured_bg)
+                if not candidate_cfg.is_absolute():
+                    candidate_cfg = ROOT_DIR / candidate_cfg
+                if candidate_cfg.exists():
+                    bg_img_file = candidate_cfg
+            elif "board_bg_image" not in active_theme:
+                for ext in [".png", ".jpg", ".jpeg", ".bmp", ".gif"]:
+                    candidate = ROOT_DIR / f"board_background{ext}"
+                    if candidate.exists():
+                        bg_img_file = candidate
+                        break
             if bg_img_file is None and DEFAULT_BOARD_BG_PATH and Path(DEFAULT_BOARD_BG_PATH).exists():
                 bg_img_file = Path(DEFAULT_BOARD_BG_PATH)
 
@@ -585,7 +590,7 @@ class ChessBoardWidget(ctk.CTkFrame):
             outline=border_color,
             width=2
         )
-
+        
     def toggle_popout(self):
         if self.is_popout:
             try:
@@ -639,6 +644,6 @@ class ChessBoardWidget(ctk.CTkFrame):
         def on_close():
             if self.popout_window:
                 self.popout_window.destroy()
-            self.popout_window = None
+                self.popout_window = None
 
         self.popout_window.protocol("WM_DELETE_WINDOW", on_close)

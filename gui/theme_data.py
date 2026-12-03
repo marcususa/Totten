@@ -11,6 +11,7 @@ DEFAULTS_FILE = ROOT_DIR / "theme_defaults.json"
 USER_THEMES_FILE = ROOT_DIR / "user_themes.json"
 BOARD_SQUARE_KEYS = ("dark_square", "light_square", "highlight_square")
 BG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
+BOARD_BG_DISABLED_KEY = "board_bg_disabled"
 
 
 def _load_json_dict(json_path):
@@ -180,8 +181,8 @@ def save_user_data(data, replace=False):
     try:
         with open(USER_THEMES_FILE, "w", encoding="utf-8") as f:
             json.dump(data_to_save, f, indent=4)
-        f.flush()
-        os.fsync(f.fileno())
+            f.flush()
+            os.fsync(f.fileno())
     except Exception as e:
         print(f"[THEME] Error saving user data: {e}")
 
@@ -212,11 +213,13 @@ def reload_global_theme():
     active_dict = get_active_theme_dict()
     user_data = load_user_data()
     bg_img = user_data.get("board_bg_image")
+    bg_disabled = bool(user_data.get(BOARD_BG_DISABLED_KEY, False))
     if isinstance(const.THEME, dict):
         if active_dict:
             const.THEME.clear()
             const.THEME.update(active_dict)
-        const.THEME["board_bg_image"] = bg_img
+        const.THEME["board_bg_image"] = None if bg_disabled else bg_img
+        const.THEME[BOARD_BG_DISABLED_KEY] = bg_disabled
 
 
 def apply_and_save_theme(theme_dict, entry_metadata=None):
@@ -256,6 +259,7 @@ def handle_board_background_upload(file_path):
         shutil.copy2(src_path, dest_path)
         user_data = load_user_data()
         user_data["board_bg_image"] = str(dest_path.name)
+        user_data[BOARD_BG_DISABLED_KEY] = False
         save_user_data(user_data, replace=True)
         reload_global_theme()
     except Exception as e:
@@ -270,11 +274,13 @@ def handle_remove_board_background():
         user_data = load_user_data()
         _strip_board_background(user_data)
         user_data["board_bg_image"] = None
+        user_data[BOARD_BG_DISABLED_KEY] = True
 
         for theme_key in ("active_theme", "custom_mixed_theme"):
             t_dict = user_data.get(theme_key)
             if isinstance(t_dict, dict):
                 _strip_board_background(t_dict)
+                t_dict.pop(BOARD_BG_DISABLED_KEY, None)
                 for key, val in squares.items():
                     t_dict[key] = val
 
@@ -286,5 +292,6 @@ def handle_remove_board_background():
             if squares:
                 const.THEME.update(squares)
             const.THEME["board_bg_image"] = None
+            const.THEME[BOARD_BG_DISABLED_KEY] = True
     except Exception as e:
         print(f"[THEME] Error removing board background: {e}")

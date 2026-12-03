@@ -176,7 +176,7 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                         fg_color=swatch_color,
                         hover_color=swatch_color,
                         border_width=2,
-                        border_color=NEUTRAL_RING,
+                        border_color="#000000",
                         corner_radius=4,
                         command=lambda h=hue_name, t=tier_key: self.apply_theme_live(h, t),
                     )
