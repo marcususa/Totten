@@ -469,16 +469,22 @@ class ChessBoardWidget(ctk.CTkFrame):
 
         board_pixel_size = self.square_size * 8
 
-        # Check if board_background image exists in project root, otherwise default to wood.png
         bg_img_file = None
-        for ext in [".png", ".jpg", ".jpeg", ".bmp", ".gif"]:
-            candidate = ROOT_DIR / f"board_background{ext}"
-            if candidate.exists():
-                bg_img_file = candidate
-                break
-
-        if bg_img_file is None and DEFAULT_BOARD_BG_PATH and Path(DEFAULT_BOARD_BG_PATH).exists():
-            bg_img_file = Path(DEFAULT_BOARD_BG_PATH)
+        configured_bg = THEME.get("board_bg_image")
+        if configured_bg:
+            candidate_cfg = Path(configured_bg)
+            if not candidate_cfg.is_absolute():
+                candidate_cfg = ROOT_DIR / candidate_cfg
+            if candidate_cfg.exists():
+                bg_img_file = candidate_cfg
+        elif "board_bg_image" not in THEME:
+            for ext in [".png", ".jpg", ".jpeg", ".bmp", ".gif"]:
+                candidate = ROOT_DIR / f"board_background{ext}"
+                if candidate.exists():
+                    bg_img_file = candidate
+                    break
+            if bg_img_file is None and DEFAULT_BOARD_BG_PATH and Path(DEFAULT_BOARD_BG_PATH).exists():
+                bg_img_file = Path(DEFAULT_BOARD_BG_PATH)
 
         base_pil_img = None
         if bg_img_file:

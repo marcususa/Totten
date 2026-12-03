@@ -1,7 +1,6 @@
 # theme_editor_controller.py
 import json
 import os
-import sys
 import colorsys
 from gui.theme_editor_layout import USER_THEMES_FILE, THEME_DEFAULTS
 from gui.theme_editor_view import normalize_hex_code
@@ -55,11 +54,11 @@ def apply_preview_to_active(self):
         _, prop = target_key
         self.active_themes[hue][tier][prop] = hex_color
 
-        if target_key in self.swatch_buttons:
-            try:
-                self.swatch_buttons[target_key].configure(fg_color=hex_color, hover_color=hex_color)
-            except Exception:
-                pass
+    if target_key in self.swatch_buttons:
+        try:
+            self.swatch_buttons[target_key].configure(fg_color=hex_color, hover_color=hex_color)
+        except Exception:
+            pass
 
     self.sync_current_view_to_memory()
 
@@ -130,7 +129,7 @@ def reset_to_defaults(self):
 
 
 def save_user_themes(self):
-    """Saves current theme customizations to user_themes.json and restarts the app to apply changes instantly."""
+    """Saves current theme customizations to user_themes.json and refreshes active UI in place."""
     self.sync_current_view_to_memory()
 
     hue = self.selected_hue_var.get() if hasattr(self, "selected_hue_var") else "Red"
@@ -174,6 +173,11 @@ def save_user_themes(self):
     except Exception:
         pass
 
-    # Trigger application restart to instantly apply updated themes everywhere
-    print("[THEME] Restarting application to apply theme edits...")
-    os.execv(sys.executable, [sys.executable] + sys.argv)
+    # Refresh ONLY the sidebar and currently active workspace in place
+    try:
+        import gui.app_state as state
+        if not state.refresh_active_ui():
+            from gui.theme_data import reload_global_theme
+            reload_global_theme()
+    except Exception as e:
+        print(f"[THEME EDITOR] Error refreshing active UI: {e}")

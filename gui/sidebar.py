@@ -134,9 +134,6 @@ class Sidebar(ctk.CTkFrame):
             btn.pack(fill="x", padx=4, pady=pady_val)
             setattr(self, attr_name, btn)
 
-        # Start with the analysis workspace on startup
-        state.show_workspace("analysis")
-
         # --- QUICK EVALUATION SECTION ---
         self.placeholder_text = "Paste PGN for quick analysis. You can also search online users below."
 
@@ -248,8 +245,8 @@ class Sidebar(ctk.CTkFrame):
             try:
                 with open(self.CONFIG_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    if isinstance(data, dict):
-                        return data
+                if isinstance(data, dict):
+                    return data
             except Exception as e:
                 print(f"[DEBUG] Error loading accounts config: {e}")
         return {"chess_com": None, "lichess": None}
@@ -316,45 +313,45 @@ class Sidebar(ctk.CTkFrame):
                 req = urllib.request.Request(archives_url, headers=headers)
                 with urllib.request.urlopen(req, timeout=10) as response:
                     data = json.loads(response.read().decode("utf-8"))
-                    archives = data.get("archives", [])
-                    collected_games = []
+                archives = data.get("archives", [])
+                collected_games = []
 
-                    if action == "last":
-                        for archive_url in reversed(archives):
+                if action == "last":
+                    for archive_url in reversed(archives):
+                        req_games = urllib.request.Request(archive_url, headers=headers)
+                        with urllib.request.urlopen(req_games, timeout=15) as g_res:
+                            g_data = json.loads(g_res.read().decode("utf-8"))
+                        month_games = list(reversed(g_data.get("games", [])))
+                        for g in month_games:
+                            pgn_text = g.get("pgn", "")
+                            if pgn_text:
+                                parsed_game = chess.pgn.read_game(io.StringIO(pgn_text))
+                                if parsed_game and self._matches_time_control(parsed_game):
+                                    collected_games = [parsed_game]
+                                    break
+                        if collected_games:
+                            break
+                else:
+                    for archive_url in reversed(archives):
+                        try:
                             req_games = urllib.request.Request(archive_url, headers=headers)
                             with urllib.request.urlopen(req_games, timeout=15) as g_res:
                                 g_data = json.loads(g_res.read().decode("utf-8"))
-                                month_games = list(reversed(g_data.get("games", [])))
-                                for g in month_games:
-                                    pgn_text = g.get("pgn", "")
-                                    if pgn_text:
-                                        parsed_game = chess.pgn.read_game(io.StringIO(pgn_text))
-                                        if parsed_game and self._matches_time_control(parsed_game):
-                                            collected_games = [parsed_game]
+                            month_games = g_data.get("games", [])
+                            for g in reversed(month_games):
+                                pgn_text = g.get("pgn", "")
+                                if pgn_text:
+                                    parsed_game = chess.pgn.read_game(io.StringIO(pgn_text))
+                                    if parsed_game and self._matches_time_control(parsed_game):
+                                        collected_games.append(parsed_game)
+                                        if len(collected_games) >= 100:
                                             break
-                            if collected_games:
-                                break
-                    else:
-                        for archive_url in reversed(archives):
-                            try:
-                                req_games = urllib.request.Request(archive_url, headers=headers)
-                                with urllib.request.urlopen(req_games, timeout=15) as g_res:
-                                    g_data = json.loads(g_res.read().decode("utf-8"))
-                                    month_games = g_data.get("games", [])
-                                    for g in reversed(month_games):
-                                        pgn_text = g.get("pgn", "")
-                                        if pgn_text:
-                                            parsed_game = chess.pgn.read_game(io.StringIO(pgn_text))
-                                            if parsed_game and self._matches_time_control(parsed_game):
-                                                collected_games.append(parsed_game)
-                                                if len(collected_games) >= 100:
-                                                    break
-                            except Exception:
-                                continue
-                            if len(collected_games) >= 100:
-                                break
+                        except Exception:
+                            continue
+                        if len(collected_games) >= 100:
+                            break
 
-                    games_list = collected_games[:100]
+                games_list = collected_games[:100]
             else:
                 max_games = 1 if action == "last" else 100
                 lich_url = f"https://lichess.org/api/games/user/{current_user}?max={max_games}&pgnInJson=true"
@@ -580,6 +577,77 @@ def create_sidebar(app, on_navigate_callback=None):
         app.grid_columnconfigure(0, minsize=205, weight=0)
 
     return sidebar
+
+
+def refresh_sidebar(app=None):
+    """Destroys and recreates ONLY the Sidebar with current THEME values and state."""
+    old_sidebar = getattr(state, "left_frame", None)
+    parent = app or getattr(state, "app_root", None) or (old_sidebar.master if old_sidebar else None)
+    if parent is None:
+        return None
+
+    preserved_filters = (
+        dict(old_sidebar.filters)
+        if old_sidebar is not None and hasattr(old_sidebar, "filters")
+        else {"Blitz": False, "Rapid": False, "Standard": False, "All": True}
+    )
+    preserved_platform = (
+        getattr(old_sidebar, "active_platform", "chess_com")
+        if old_sidebar is not None
+        else "chess_com"
+    )
+    preserved_qeval = ""
+    if old_sidebar is not None and hasattr(old_sidebar, "txt_qeval_moves"):
+        try:
+            txt = old_sidebar.txt_qeval_moves.get("1.0", "end").strip()
+            placeholder = getattr(old_sidebar, "placeholder_text", "")
+            if txt and txt != placeholder:
+                preserved_qeval = txt
+        except Exception:
+            preserved_qeval = ""
+
+    was_visible = getattr(state, "sidebar_visible", True)
+
+    if old_sidebar is not None:
+        try:
+            old_sidebar.destroy()
+        except Exception:
+            pass
+
+    new_sidebar = create_sidebar(parent)
+    new_sidebar.filters = preserved_filters
+    new_sidebar.active_platform = preserved_platform
+
+    for mode, chk in getattr(new_sidebar, "sidebar_box_labels", {}).items():
+        if mode in preserved_filters:
+            if preserved_filters[mode]:
+                chk.select()
+            else:
+                chk.deselect()
+
+    new_sidebar._set_active_platform(preserved_platform)
+
+    if preserved_qeval and hasattr(new_sidebar, "txt_qeval_moves"):
+        new_sidebar.txt_qeval_moves.delete("1.0", "end")
+        new_sidebar.txt_qeval_moves.configure(text_color=_theme_color("text_primary"))
+        new_sidebar.txt_qeval_moves.insert("1.0", preserved_qeval)
+
+    if was_visible:
+        new_sidebar.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
+        if hasattr(parent, "grid_columnconfigure"):
+            parent.grid_columnconfigure(0, minsize=205, weight=0)
+        state.sidebar_visible = True
+    else:
+        new_sidebar.grid_remove()
+        if hasattr(parent, "grid_columnconfigure"):
+            parent.grid_columnconfigure(0, minsize=0, weight=0)
+        state.sidebar_visible = False
+
+    state.left_frame = new_sidebar
+    if hasattr(parent, "sidebar"):
+        parent.sidebar = new_sidebar
+
+    return new_sidebar
 
 
 def toggle_sidebar():
