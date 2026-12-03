@@ -44,9 +44,10 @@ initialize_dynamic_theme()
 
 import tkinter as tk
 import customtkinter as ctk
-from gui.sidebar import create_sidebar
+from gui.sidebar import create_sidebar, refresh_sidebar
 from gui.catalog import create_workspace
 from gui.menus import create_menu
+from gui.theme_data import reload_global_theme
 import gui.app_state as state
 from gui.chess_board import ChessBoardWidget
 from gui.mixed_collections.mixed_core import MixedAnalysis
@@ -72,6 +73,8 @@ class Totten(ctk.CTk):
         state.app_root = self
         state.app_master = self
         state.show_workspace = self.show_workspace
+        state.refresh_sidebar_fn = lambda: refresh_sidebar(self)
+        state.refresh_active_ui_fn = self.refresh_active_ui
 
         # Initialize Interface & Sidebar immediately
         self.menu_bar = create_menu(self)
@@ -113,21 +116,64 @@ class Totten(ctk.CTk):
         """Catches centralized navigation requests broadcasted from app_state hub (Downstream Analysis Handoff)."""
         if target_view == "catalog_analysis":
             self.show_workspace("analysis", initial_games=state.catalog_state.get("active_games"),
-                                target_game=state.catalog_state.get("active_focus"),
-                                active_index=state.catalog_state.get("active_index"))
+                               target_game=state.catalog_state.get("active_focus"),
+                               active_index=state.catalog_state.get("active_index"))
         elif target_view == "mixed_analysis":
             self.show_workspace("mixed_analysis", initial_games=state.mixed_state.get("active_games"),
-                                filename=state.mixed_state.get("current_filename"))
+                               filename=state.mixed_state.get("current_filename"))
         elif target_view == "patterns_analysis":
             initial_games = kwargs.get("initial_games") or state.patterns_state.get("active_games")
             target_game = kwargs.get("target_game") or state.patterns_state.get("active_focus")
             active_index = kwargs.get("active_index", state.patterns_state.get("active_index", 0))
             target_piece = kwargs.get("target_piece") or state.patterns_state.get("target_piece", "N")
             self.show_workspace("patterns_analysis", initial_games=initial_games, target_game=target_game,
-                                active_index=active_index, target_piece=target_piece)
+                               active_index=active_index, target_piece=target_piece)
+
+    def _unmount_cached_workspaces(self):
+        """Destroys cached secondary workspaces so they rebuild cleanly on next visit."""
+        cached_attrs = [
+            "edit_workspace",
+            "patterns_workspace",
+            "patterns_analysis_workspace",
+            "mixed_workspace",
+            "calendar_workspace",
+            "transient_workspace",
+        ]
+        for attr in cached_attrs:
+            ws = getattr(state, attr, None)
+            if ws is not None:
+                try:
+                    ws.destroy()
+                except Exception:
+                    pass
+                setattr(state, attr, None)
+            if hasattr(self, attr):
+                setattr(self, attr, None)
+
+    def refresh_active_ui(self):
+        """Reloads THEME, unmounts cached workspaces, refreshes sidebar, and opens Analysis."""
+        reload_global_theme()
+
+        try:
+            self.configure(fg_color=THEME.get("bg_panel", "#2b2b2b"))
+        except Exception:
+            pass
+
+        self._unmount_cached_workspaces()
+        refresh_sidebar(self)
+
+        self.show_workspace(
+            "analysis",
+            initial_games=state.catalog_state.get("active_games"),
+            target_game=state.catalog_state.get("active_focus"),
+            active_index=state.catalog_state.get("active_index", 0),
+        )
+        return True
 
     def show_workspace(self, target, *args, **kwargs):
         """Persistent switchboard router that toggles or re-creates core workspaces."""
+        state.set_current_workspace(target, kwargs)
+
         # Hide all main workspaces first
         for ws_attr in ["catalog_workspace", "edit_workspace", "mixed_workspace",
                         "analysis_workspace", "patterns_analysis_workspace",
