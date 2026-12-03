@@ -65,19 +65,23 @@ def apply_preview_to_active(self):
 
 
 def on_hue_selected(self, new_hue):
-    self.sync_current_view_to_memory()
+    prev_hue = getattr(self, "last_selected_hue", new_hue)
+    self.sync_current_view_to_memory(target_hue=prev_hue)
+    self.selected_hue_var.set(new_hue)
     self.last_selected_hue = new_hue
     self.build_editor_grid(new_hue)
 
 
 def on_tier_selected(self, new_tier):
-    self.sync_current_view_to_memory()
+    current_hue = self.selected_hue_var.get()
+    self.sync_current_view_to_memory(target_hue=current_hue)
+    self.selected_tier_var.set(new_tier)
     self.last_selected_tier = new_tier
-    self.build_editor_grid(self.selected_hue_var.get())
+    self.build_editor_grid(current_hue)
 
 
-def sync_current_view_to_memory(self):
-    hue = self.selected_hue_var.get()
+def sync_current_view_to_memory(self, target_hue=None):
+    hue = target_hue if target_hue else self.selected_hue_var.get()
 
     if hue not in self.active_themes:
         self.active_themes[hue] = {}
@@ -120,9 +124,9 @@ def reset_to_defaults(self):
         # Reset the active memory dict for this tier to a copy of the defaults
         self.active_themes[hue][tier] = json.loads(json.dumps(default_tier_dict))
 
-        # Rebuild the grid to reflect the reset values instantly
-        self.build_editor_grid(hue)
-        print(f"[THEME EDITOR] Reset {hue} ({tier}) to default values.")
+    # Rebuild the grid to reflect the reset values instantly
+    self.build_editor_grid(hue)
+    print(f"[THEME EDITOR] Reset {hue} ({tier}) to default values.")
 
 
 def save_user_themes(self):

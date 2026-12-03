@@ -36,6 +36,78 @@ def normalize_hex_code(raw_text):
     return f"#{cleaned.lower()}"
 
 
+def _contrast_text_for_hex(hex_color):
+    """Returns readable white or dark text based on background luminance."""
+    norm = normalize_hex_code(hex_color)
+    if not norm:
+        return "#ffffff"
+    hx = norm.lstrip("#")
+    r, g, b = (int(hx[i:i + 2], 16) for i in (0, 2, 4))
+    luminance = (0.299 * r + 0.587 * g + 0.114 * b)
+    return "#111111" if luminance > 150 else "#ffffff"
+
+
+def update_dropdown_thumbnails(self, hue_name, tier_name):
+    """Updates the color and mode pull-down menus so their colors reflect the selected hue and Light/Medium/Dark mode."""
+    tier_palette = (
+        self.active_themes.get(hue_name, {}).get(tier_name)
+        or THEME_DEFAULTS.get(hue_name, {}).get(tier_name)
+        or {}
+    )
+
+    # Color (hue) pull-down reflects the theme's primary/accent color
+    hue_bg = (
+        normalize_hex_code(tier_palette.get("accent_primary"))
+        or normalize_hex_code(tier_palette.get("accent"))
+        or normalize_hex_code(tier_palette.get("bg_accent"))
+        or "#1e3a8a"
+    )
+    hue_hover = (
+        normalize_hex_code(tier_palette.get("accent_hover"))
+        or normalize_hex_code(tier_palette.get("hover_bg"))
+        or hue_bg
+    )
+    hue_text = _contrast_text_for_hex(hue_bg)
+
+    if hasattr(self, "hue_menu"):
+        try:
+            self.hue_menu.configure(
+                fg_color=hue_bg,
+                button_color=hue_bg,
+                button_hover_color=hue_hover,
+                text_color=hue_text,
+                dropdown_hover_color=hue_bg,
+            )
+        except Exception:
+            pass
+
+    # Mode (tier: Light / Medium / Dark) pull-down reflects that tier's surface background
+    tier_bg = (
+        normalize_hex_code(tier_palette.get("bg_surface"))
+        or normalize_hex_code(tier_palette.get("bg_primary"))
+        or normalize_hex_code(tier_palette.get("bg_main"))
+        or {"Light": "#e5e7eb", "Medium": "#4b5563", "Dark": "#1f2937"}.get(tier_name, "#1e3a8a")
+    )
+    tier_hover = (
+        normalize_hex_code(tier_palette.get("bg_elevated"))
+        or normalize_hex_code(tier_palette.get("bg_secondary"))
+        or hue_bg
+    )
+    tier_text = _contrast_text_for_hex(tier_bg)
+
+    if hasattr(self, "tier_menu"):
+        try:
+            self.tier_menu.configure(
+                fg_color=tier_bg,
+                button_color=tier_bg,
+                button_hover_color=tier_hover,
+                text_color=tier_text,
+                dropdown_hover_color=hue_bg,
+            )
+        except Exception:
+            pass
+
+
 def draw_color_spectrum(self, event=None):
     self.spectrum_canvas.delete("gradient")
     width = self.spectrum_canvas.winfo_width()
@@ -147,6 +219,7 @@ def on_entry_focus_out(self, swatch_btn, entry_widget, hue_name, tier_key, prop,
         if tier_key not in self.active_themes[hue_name]:
             self.active_themes[hue_name][tier_key] = {}
         self.active_themes[hue_name][tier_key][prop] = final_hex
+        self.update_dropdown_thumbnails(hue_name, self.selected_tier_var.get())
 
 
 def build_editor_grid(self, hue_name):

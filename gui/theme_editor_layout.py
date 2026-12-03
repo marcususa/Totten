@@ -55,10 +55,10 @@ class ThemeEditorWindow(ctk.CTkToplevel):
             try:
                 with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
                     u_data = json.load(f)
-                    if isinstance(u_data, dict):
-                        if "custom_themes" in u_data and isinstance(u_data["custom_themes"], dict):
-                            for hue_key, hue_val in u_data["custom_themes"].items():
-                                self.active_themes[hue_key] = hue_val
+                if isinstance(u_data, dict):
+                    if "custom_themes" in u_data and isinstance(u_data["custom_themes"], dict):
+                        for hue_key, hue_val in u_data["custom_themes"].items():
+                            self.active_themes[hue_key] = hue_val
             except Exception as e:
                 print(f"[THEME EDITOR] Error loading {USER_THEMES_FILE}: {e}")
 
