@@ -44,7 +44,9 @@ DEFAULT_THEME = {
     "eval_default": "#fca5a5",
     "pattern_yellow": "#ffd700",
     "light_square": "#993333",
-    "dark_square": "#591010"
+    "dark_square": "#591010",
+    "board_bg_image": None,
+    "board_bg_disabled": False,
 }
 
 
@@ -55,32 +57,49 @@ def get_default_board_path() -> Path | None:
 def load_theme():
     theme_data = DEFAULT_THEME.copy()
 
+    # 1. Highest priority: user_themes.json
     if USER_THEMES_FILE.exists():
         try:
             with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
                 user_data = json.load(f)
-                if isinstance(user_data, dict):
-                    active_block = user_data.get("active_theme")
-                    if active_block and isinstance(active_block, dict):
-                        theme_data.update(active_block)
-                        return theme_data
+            if isinstance(user_data, dict):
+                custom_themes = user_data.get("custom_themes")
+                hue = user_data.get("last_active_hue")
+                tier = user_data.get("last_active_tier", "Dark")
 
-                    legacy_block = user_data.get("custom_mixed_theme")
-                    if legacy_block and isinstance(legacy_block, dict):
-                        theme_data.update(legacy_block)
-                        return theme_data
+                user_theme = (
+                    user_data.get("active_theme")
+                    or user_data.get("custom_mixed_theme")
+                    or (
+                        custom_themes.get(hue, {}).get(tier)
+                        if isinstance(custom_themes, dict) and hue and isinstance(custom_themes.get(hue), dict)
+                        else None
+                    )
+                )
+                if isinstance(user_theme, dict) and user_theme:
+                    theme_data.update(user_theme)
+
+                bg_disabled = bool(user_data.get("board_bg_disabled", False))
+                theme_data["board_bg_disabled"] = bg_disabled
+                theme_data["board_bg_image"] = None if bg_disabled else user_data.get("board_bg_image")
+                return theme_data
         except Exception as e:
             print(f"[THEME] Error reading user_themes: {e}")
 
+    # 2. Second priority: theme_defaults.json (Yellow -> Dark)
     if DEFAULTS_FILE.exists():
         try:
             with open(DEFAULTS_FILE, "r", encoding="utf-8") as f:
                 all_defaults = json.load(f)
-                if "Yellow" in all_defaults and "Dark" in all_defaults["Yellow"]:
-                    theme_data.update(all_defaults["Yellow"]["Dark"])
+            if isinstance(all_defaults, dict):
+                yellow_dark = all_defaults.get("Yellow", {}).get("Dark")
+                if isinstance(yellow_dark, dict) and yellow_dark:
+                    theme_data.update(yellow_dark)
+                return theme_data
         except Exception as e:
             print(f"[THEME] Error loading defaults from {DEFAULTS_FILE}: {e}")
 
+    # 3. Fallback: red emergency DEFAULT_THEME
     return theme_data
 
 
