@@ -36,9 +36,12 @@ def initialize_dynamic_theme():
                 # Update the imported THEME dictionary in-place with our custom/mixed variables
                 THEME.update(active_dict)
                 print(f"[THEME] Loaded dynamic theme containing {len(active_dict)} variables.")
+
+            bg_disabled = bool(u_data.get("board_bg_disabled", False))
+            THEME["board_bg_disabled"] = bg_disabled
+            THEME["board_bg_image"] = None if bg_disabled else u_data.get("board_bg_image")
         except Exception as e:
             print(f"[THEME] Error loading dynamic theme into constants: {e}")
-
 
 initialize_dynamic_theme()
 
