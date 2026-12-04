@@ -41,8 +41,12 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             "Text": ["text_primary"],
             "Status": ["status_text", "error_color", "success_color"],
             "Board": ["dark_square", "light_square", "highlight_square"],
-            "Board Elements": ["valid_move_dot", "check_indicator", "border_color", "active_tracker_fg"],
+            "Board Elements": [
+                "valid_move_dot", "check_indicator", "border_color",
+                "active_tracker_bg", "active_tracker_fg",
+            ],
             "Buttons": ["btn_initial", "btn_hover", "btn_active", "btn_disabled"],
+            "Pills": ["pill_bg", "pill_hover", "pill_border"],
             "Extras": [
                 "accent_color", "link_color",
                 "progress_bg", "progress_fill", "text_secondary", "eval_default",
@@ -51,34 +55,40 @@ class ThemeChooserWindow(ctk.CTkToplevel):
 
         default_group_columns = {
             "Background": 2, "Layout": 2, "Text": 2, "Status": 2,
-            "Board": 3, "Board Elements": 3, "Buttons": 3, "Extras": 3,
+            "Board": 3, "Board Elements": 3, "Buttons": 3, "Pills": 3, "Extras": 3,
         }
 
         user_data = load_user_data()
-        mixer_state = user_data.get("mixer_state", {})
-        current_themes_list = user_data.get("current_themes", [])
-        latest_theme = current_themes_list[0] if current_themes_list else mixer_state
+        mixer_state = user_data.get("mixer_state") if isinstance(user_data.get("mixer_state"), dict) else {}
+        current_themes_list = user_data.get("current_themes") if isinstance(user_data.get("current_themes"), list) else []
+        latest_theme = current_themes_list[0] if (current_themes_list and isinstance(current_themes_list[0], dict)) else {}
 
+        # Read Color 1 and Color 2 independently from mixer_state / latest_theme before last_active_*
         saved_hue1 = (
-            user_data.get("last_active_hue")
+            mixer_state.get("color1_hue")
             or latest_theme.get("color1_hue")
-            or mixer_state.get("color1_hue")
+            or user_data.get("last_active_hue")
         )
         saved_hue2 = (
-            user_data.get("last_active_hue")
+            mixer_state.get("color2_hue")
             or latest_theme.get("color2_hue")
-            or mixer_state.get("color2_hue")
+            or saved_hue1
+            or user_data.get("last_active_hue")
         )
         saved_tier1 = (
-            user_data.get("last_active_tier")
+            mixer_state.get("color1_tier")
             or latest_theme.get("color1_tier")
-            or mixer_state.get("color1_tier", "Dark")
+            or user_data.get("last_active_tier")
+            or "Dark"
         )
         saved_tier2 = (
-            user_data.get("last_active_tier")
+            mixer_state.get("color2_tier")
             or latest_theme.get("color2_tier")
-            or mixer_state.get("color2_tier", "Dark")
+            or saved_tier1
+            or user_data.get("last_active_tier")
+            or "Dark"
         )
+
         saved_group_cols = latest_theme.get("group_columns") or mixer_state.get("group_columns", {})
         saved_group_locks = latest_theme.get("group_locks") or mixer_state.get("group_locks", {})
         saved_var_cols = latest_theme.get("var_columns") or mixer_state.get("var_columns", {})
@@ -233,7 +243,7 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             button_color=BTN_BG,
             button_hover_color=BTN_HOVER,
             text_color=TEXT_PRIMARY,
-            command=lambda _: self.save_mixer_state(),
+            command=self._on_color1_changed,
         )
         self.board_dropdown.pack(side="left", padx=(0, 4))
 
@@ -284,7 +294,7 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             button_color=BTN_BG,
             button_hover_color=BTN_HOVER,
             text_color=TEXT_PRIMARY,
-            command=lambda _: self.save_mixer_state(),
+            command=self._on_color2_changed,
         )
         self.ui_dropdown.pack(side="left", padx=(0, 4))
 
@@ -353,13 +363,23 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         self.geometry(f"{window_width}x{window_height}+{x_cordinate}+{y_cordinate}")
         self.minsize(window_width, window_height)
 
+    def _on_color1_changed(self, selected_hue):
+        if selected_hue:
+            self.board_combo_var.set(selected_hue)
+        self.save_mixer_state()
+
+    def _on_color2_changed(self, selected_hue):
+        if selected_hue:
+            self.ui_combo_var.set(selected_hue)
+        self.save_mixer_state()
+
     def _refresh_parent(self):
         reload_global_theme()
         if hasattr(theme_view, "refresh_theme_view"):
             try:
                 theme_view.refresh_theme_view(self)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[THEME CHOOSER] Error refreshing theme view: {e}")
         try:
             if callable(self.on_refresh):
                 self.on_refresh()
@@ -368,6 +388,8 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             elif self.master is not None and hasattr(self.master, "refresh_theme"):
                 self.master.refresh_theme()
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             print(f"[THEME CHOOSER] Error refreshing parent UI: {e}")
 
     def select_board_background(self):
@@ -391,16 +413,41 @@ class ThemeChooserWindow(ctk.CTkToplevel):
 
     def save_mixer_state(self):
         try:
+            color1_hue = self.board_combo_var.get()
+            color2_hue = self.ui_combo_var.get()
+            c1_tier = self.board_tier_var.get()
+            c2_tier = self.ui_tier_var.get()
+
             user_data = load_user_data()
-            user_data["mixer_state"] = {
-                "color1_hue": self.board_combo_var.get(),
-                "color2_hue": self.ui_combo_var.get(),
-                "color1_tier": self.board_tier_var.get(),
-                "color2_tier": self.ui_tier_var.get(),
-                "group_columns": self.group_columns,
-                "group_locks": self.group_locked,
-                "var_columns": self.var_columns,
+            existing_mixer = user_data.get("mixer_state") if isinstance(user_data.get("mixer_state"), dict) else {}
+
+            updated_mixer = {
+                **existing_mixer,
+                "color1_hue": color1_hue,
+                "color2_hue": color2_hue,
+                "color1_tier": c1_tier,
+                "color2_tier": c2_tier,
+                "group_columns": dict(self.group_columns),
+                "group_locks": dict(self.group_locked),
+                "var_columns": dict(self.var_columns),
             }
+            user_data["mixer_state"] = updated_mixer
+
+            current_themes = user_data.get("current_themes")
+            if isinstance(current_themes, list) and current_themes and isinstance(current_themes[0], dict):
+                top_entry = dict(current_themes[0])
+                if top_entry.get("type") == "mixed":
+                    top_entry["color1_hue"] = color1_hue
+                    top_entry["color2_hue"] = color2_hue
+                    top_entry["color1_tier"] = c1_tier
+                    top_entry["color2_tier"] = c2_tier
+                    top_entry["label"] = f"{color1_hue} ({c1_tier}) + {color2_hue} ({c2_tier}) [Mixed]"
+                    top_entry["group_columns"] = dict(self.group_columns)
+                    top_entry["group_locks"] = dict(self.group_locked)
+                    top_entry["var_columns"] = dict(self.var_columns)
+                    current_themes = [top_entry, *current_themes[1:]]
+                    user_data["current_themes"] = current_themes
+
             save_user_data(user_data)
         except Exception as e:
             print(f"[THEME] Error saving mixer state: {e}")
@@ -559,7 +606,13 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                     val = c1_base.get(var) if c1_base.get(var) is not None else c2_base.get(var)
                 else:
                     val = c2_base.get(var) if c2_base.get(var) is not None else c1_base.get(var)
-                mixed_tier[var] = val if val is not None else WINDOW_BG
+                if val is None:
+                    val = (
+                        c1_base.get("btn_initial")
+                        or c2_base.get("btn_initial")
+                        or WINDOW_BG
+                    )
+                mixed_tier[var] = val
 
             theme_entry = {
                 "label": f"{color1_hue} ({c1_tier}) + {color2_hue} ({c2_tier}) [Mixed]",
@@ -575,9 +628,23 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             apply_and_save_theme(mixed_tier, entry_metadata=theme_entry)
             user_data = load_user_data()
             user_data["custom_mixed_theme"] = mixed_tier
+            user_data["mixer_state"] = {
+                "color1_hue": color1_hue,
+                "color2_hue": color2_hue,
+                "color1_tier": c1_tier,
+                "color2_tier": c2_tier,
+                "group_columns": dict(self.group_columns),
+                "group_locks": dict(self.group_locked),
+                "var_columns": dict(self.var_columns),
+            }
             save_user_data(user_data, replace=True)
             self._apply_board_default_for_hue_tier(color1_hue, c1_tier)
             reload_global_theme()
+
+            self.board_combo_var.set(color1_hue)
+            self.ui_combo_var.set(color2_hue)
+            self.board_tier_var.set(c1_tier)
+            self.ui_tier_var.set(c2_tier)
             self._refresh_parent()
         except Exception as e:
             print(f"[THEME] Error applying mixed theme: {e}")

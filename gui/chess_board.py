@@ -535,25 +535,22 @@ class ChessBoardWidget(ctk.CTkFrame):
         board_pixel_size = self.square_size * 8
 
         # 1. Check square tile images first (dark square has priority; unconfigured side uses theme hex)
-        has_explicit_board_bg = bool(active_theme.get("board_bg_image")) and not bg_disabled
-        persisted_dark, persisted_light = (None, None) if has_explicit_board_bg else _load_persisted_square_tiles()
+        persisted_dark, persisted_light = _load_persisted_square_tiles()
         dark_tile_path = persisted_dark
         light_tile_path = persisted_light
 
         cfg_dark_tile = active_theme.get("dark_square_image")
         if cfg_dark_tile:
             p = Path(cfg_dark_tile) if Path(cfg_dark_tile).is_absolute() else (ROOT_DIR / cfg_dark_tile)
-            dark_tile_path = p if p.exists() else None
-        elif not bg_disabled:
-            dark_tile_path = None
+            if p.exists():
+                dark_tile_path = p
 
         cfg_light_tile = active_theme.get("light_square_image")
         if cfg_light_tile:
             p = Path(cfg_light_tile) if Path(cfg_light_tile).is_absolute() else (ROOT_DIR / cfg_light_tile)
-            light_tile_path = p if p.exists() else None
-        elif not bg_disabled:
-            light_tile_path = None
-
+            if p.exists():
+                light_tile_path = p
+                
         dark_tile_tk = self._get_square_tile_tk(dark_tile_path)
         light_tile_tk = self._get_square_tile_tk(light_tile_path)
         has_square_tiles = (dark_tile_tk is not None) or (light_tile_tk is not None)

@@ -44,11 +44,7 @@ def _find_tier_dict(themes_root, hue, tier):
 
 
 def _resolve_squares_without_background():
-    """
-    Checks if the active theme uses user_themes.json.
-    - If YES: uses dark_square and light_square (and highlight_square if set) from user_themes.json.
-    - If NO: uses those keys from theme_defaults.json.
-    """
+    """Resolves fallback square hex colors from user_themes.json or theme_defaults.json."""
     user_data = _load_json_dict(USER_THEMES_FILE)
     default_data = _load_json_dict(DEFAULTS_FILE)
 
@@ -101,7 +97,7 @@ def _strip_board_background(target_dict):
 
 
 def _delete_board_background_files():
-    """Deletes any board_background.* image files in ROOT_DIR, GUI_DIR, or cwd."""
+    """Deletes any legacy root board_background.* image files."""
     search_dirs = [ROOT_DIR, GUI_DIR, Path.cwd()]
     seen_dirs = set()
     for folder in search_dirs:
@@ -209,30 +205,58 @@ def get_active_theme_dict():
 
 
 def reload_global_theme():
-    """Updates core.constants.THEME in-place with the current active theme."""
+    """Updates core.constants.THEME in-place with the current active theme and board assets."""
     active_dict = get_active_theme_dict()
     user_data = load_user_data()
-    if isinstance(const.THEME, dict) and active_dict:
+    if not isinstance(const.THEME, dict):
+        return
+
+    if active_dict:
         const.THEME.clear()
+        const.THEME.update(const.DEFAULT_THEME)
         const.THEME.update(active_dict)
-        if "board_bg_image" not in active_dict:
-            const.THEME["board_bg_image"] = (
-                None if user_data.get(BOARD_BG_DISABLED_KEY) else user_data.get("board_bg_image")
-            )
-        if BOARD_BG_DISABLED_KEY not in active_dict:
-            const.THEME[BOARD_BG_DISABLED_KEY] = bool(user_data.get(BOARD_BG_DISABLED_KEY, False))
+
+    bg_disabled = bool(
+        user_data.get(BOARD_BG_DISABLED_KEY, active_dict.get(BOARD_BG_DISABLED_KEY, False))
+    )
+    const.THEME[BOARD_BG_DISABLED_KEY] = bg_disabled
+
+    # Sync square tiles from square_tile_state if active
+    t_state = user_data.get("square_tile_state", {})
+    dark_tile = t_state.get("active_dark_tile") if isinstance(t_state, dict) else None
+    light_tile = t_state.get("active_light_tile") if isinstance(t_state, dict) else None
+
+    if dark_tile:
+        const.THEME["dark_square_image"] = f"assets/tiles/{dark_tile}"
+    else:
+        const.THEME.pop("dark_square_image", None)
+
+    if light_tile:
+        const.THEME["light_square_image"] = f"assets/tiles/{light_tile}"
+    else:
+        const.THEME.pop("light_square_image", None)
+
+    # Sync full board background image while honoring explicit disable flag
+    if bg_disabled or dark_tile or light_tile:
+        const.THEME["board_bg_image"] = None
+    else:
+        const.THEME["board_bg_image"] = (
+            user_data.get("board_bg_image")
+            or active_dict.get("board_bg_image")
+        )
 
 
 def apply_and_save_theme(theme_dict, entry_metadata=None):
-    """
-    Centralized function used by BOTH chooser and editor.
-    Saves the theme dictionary as active and keeps current_themes in sync.
-    """
+    """Centralized function used by BOTH chooser and editor."""
     if not isinstance(theme_dict, dict) or not theme_dict:
         return
 
     user_data = load_user_data()
-    user_data["active_theme"] = theme_dict
+    sanitized_theme = dict(theme_dict)
+    if user_data.get(BOARD_BG_DISABLED_KEY):
+        _strip_board_background(sanitized_theme)
+
+    user_data["active_theme"] = sanitized_theme
 
     if entry_metadata:
         themes_list = list(user_data.get("current_themes", []))
@@ -250,24 +274,63 @@ def apply_and_save_theme(theme_dict, entry_metadata=None):
 
 
 def handle_board_background_upload(file_path):
+    """Activates a full-board background image and clears active square tiles."""
     if not file_path:
         return
     try:
         src_path = Path(file_path)
-        ext = src_path.suffix.lower()
-        _delete_board_background_files()
-        dest_path = ROOT_DIR / f"board_background{ext}"
-        shutil.copy2(src_path, dest_path)
+        boards_dir = ROOT_DIR / "assets" / "boards"
+        boards_dir.mkdir(parents=True, exist_ok=True)
+
+        # Keep inside assets/boards/ rather than cluttering ROOT_DIR
+        try:
+            is_in_boards = src_path.resolve().parent == boards_dir.resolve()
+        except Exception:
+            is_in_boards = False
+
+        if is_in_boards:
+            dest_path = src_path
+        else:
+            dest_path = boards_dir / src_path.name
+        if src_path.resolve() != dest_path.resolve():
+            shutil.copy2(src_path, dest_path)
+
+        rel_board_path = f"assets/boards/{dest_path.name}"
         user_data = load_user_data()
-        user_data["board_bg_image"] = str(dest_path.name)
+        user_data["board_bg_image"] = rel_board_path
         user_data[BOARD_BG_DISABLED_KEY] = False
+
+        # Clear active square tiles so the full board background renders cleanly
+        t_state = dict(user_data.get("square_tile_state", {}))
+        t_state["active_dark_tile"] = None
+        t_state["active_light_tile"] = None
+        user_data["square_tile_state"] = t_state
+
+        b_state = dict(user_data.get("board_background_state", {}))
+        b_state["active_board_file"] = dest_path.name
+        b_state["resolved_board_file"] = dest_path.name
+        b_state["disabled"] = False
+        user_data["board_background_state"] = b_state
+
+        for theme_key in ("active_theme", "custom_mixed_theme"):
+            t_dict = user_data.get(theme_key)
+            if isinstance(t_dict, dict):
+                t_dict["board_bg_image"] = rel_board_path
+                t_dict[BOARD_BG_DISABLED_KEY] = False
+                t_dict.pop("dark_square_image", None)
+                t_dict.pop("light_square_image", None)
+
         save_user_data(user_data, replace=True)
         reload_global_theme()
+        if isinstance(const.THEME, dict):
+            const.THEME.pop("dark_square_image", None)
+            const.THEME.pop("light_square_image", None)
     except Exception as e:
-        print(f"[THEME] Error copying board background image: {e}")
+        print(f"[THEME] Error setting board background image: {e}")
 
 
-def handle_remove_board_background():
+def handle_remove_board_background(clear_tiles=True):
+    """Clears the full-board background image; optionally preserves custom square tiles."""
     try:
         _delete_board_background_files()
 
@@ -277,25 +340,26 @@ def handle_remove_board_background():
         user_data["board_bg_image"] = None
         user_data[BOARD_BG_DISABLED_KEY] = True
 
-        # Clear persisted square tile selections
-        t_state = user_data.get("square_tile_state")
-        if isinstance(t_state, dict):
+        if clear_tiles:
+            t_state = dict(user_data.get("square_tile_state", {}))
             t_state["active_dark_tile"] = None
             t_state["active_light_tile"] = None
+            user_data["square_tile_state"] = t_state
 
-        b_state = user_data.get("board_background_state")
-        if isinstance(b_state, dict):
-            b_state.pop("active_board_file", None)
-            b_state.pop("resolved_board_file", None)
-            b_state["disabled"] = True
+        b_state = dict(user_data.get("board_background_state", {}))
+        b_state.pop("active_board_file", None)
+        b_state.pop("resolved_board_file", None)
+        b_state["disabled"] = True
+        user_data["board_background_state"] = b_state
 
         for theme_key in ("active_theme", "custom_mixed_theme"):
             t_dict = user_data.get(theme_key)
             if isinstance(t_dict, dict):
                 _strip_board_background(t_dict)
-                t_dict.pop("dark_square_image", None)
-                t_dict.pop("light_square_image", None)
-                t_dict.pop(BOARD_BG_DISABLED_KEY, None)
+                if clear_tiles:
+                    t_dict.pop("dark_square_image", None)
+                    t_dict.pop("light_square_image", None)
+                t_dict[BOARD_BG_DISABLED_KEY] = True
                 for key, val in squares.items():
                     t_dict[key] = val
 
@@ -304,8 +368,9 @@ def handle_remove_board_background():
 
         if isinstance(const.THEME, dict):
             _strip_board_background(const.THEME)
-            const.THEME.pop("dark_square_image", None)
-            const.THEME.pop("light_square_image", None)
+            if clear_tiles:
+                const.THEME.pop("dark_square_image", None)
+                const.THEME.pop("light_square_image", None)
             if squares:
                 const.THEME.update(squares)
             const.THEME["board_bg_image"] = None

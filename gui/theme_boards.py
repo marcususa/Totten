@@ -523,10 +523,7 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
                 return
             self.active_dark_tile = file_name
             self.active_board_name = None
-            try:
-                handle_remove_board_background()
-            except Exception:
-                pass
+            handle_remove_board_background(clear_tiles=False)
             self._persist_all_state()
 
         elif section == "light":
@@ -535,10 +532,7 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
                 return
             self.active_light_tile = file_name
             self.active_board_name = None
-            try:
-                handle_remove_board_background()
-            except Exception:
-                pass
+            handle_remove_board_background(clear_tiles=False)
             self._persist_all_state()
 
         elif section == "board":
@@ -548,11 +542,11 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
             self.active_board_name = file_name
             self.active_dark_tile = None
             self.active_light_tile = None
-            try:
-                handle_board_background_upload(str(chosen_path))
-            except Exception as e:
-                print(f"[THEME BOARDS] Board upload handler failed: {e}")
+            handle_board_background_upload(str(chosen_path))
             self._persist_all_state()
+
+        from .theme_data import reload_global_theme
+        reload_global_theme()
         self.refresh_all_grids()
         self._refresh_live_ui()
 
