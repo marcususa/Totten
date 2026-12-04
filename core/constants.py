@@ -115,14 +115,27 @@ def load_theme():
         theme_data["board_bg_image"] = None
     else:
         explicit_bg = (
-            user_data.get("board_bg_image")
-            or theme_data.get("board_bg_image")
-            or (yellow_dark.get("board_bg_image") if yellow_dark else None)
+                user_data.get("board_bg_image")
+                or theme_data.get("board_bg_image")
+                or (yellow_dark.get("board_bg_image") if yellow_dark else None)
         )
         if not explicit_bg and not has_user_theme:
             default_board = get_default_board_path()
             explicit_bg = str(default_board) if default_board else "assets/boards/wood.png"
         theme_data["board_bg_image"] = explicit_bg
+
+    for pill_key, fallback_btn_key in (
+            ("pill_bg", "btn_initial"),
+            ("pill_hover", "btn_hover"),
+            ("pill_border", "border_color"),
+    ):
+        if not theme_data.get(pill_key):
+            theme_data[pill_key] = (
+                    theme_data.get(fallback_btn_key)
+                    or yellow_dark.get(pill_key)
+                    or yellow_dark.get(fallback_btn_key)
+                    or DEFAULT_THEME[pill_key]
+            )
 
     return theme_data
 
