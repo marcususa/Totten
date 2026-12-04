@@ -1,0 +1,101 @@
+{
+  "Red": {
+    "Light": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/metal.png"
+    }
+  },
+  "Orange": {
+    "Light": {
+      "board_bg_image": "assets/boards/sandstone.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/sandstone.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/sandstone.png"
+    }
+  },
+  "Green": {
+    "Light": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/marble.png"
+    }
+  },
+  "Blue": {
+    "Light": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/water.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/metal.png"
+    }
+  },
+  "Purple": {
+    "Light": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/metal.png"
+    }
+  },
+  "Brown": {
+    "Light": {
+      "board_bg_image": "assets/boards/wood.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/sandstone.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/wood.png"
+    }
+  },
+  "Black": {
+    "Light": {
+      "dark_square_image": "assets/tiles/newspaperdark.png"
+    },
+    "Medium": {
+      "dark_square_image": "assets/tiles/newspaperdark.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/metal.png"
+    }
+  },
+  "Pink": {
+    "Light": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/marble.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/metal.png"
+    }
+  },
+  "Yellow": {
+    "Light": {
+      "board_bg_image": "assets/boards/wood.png"
+    },
+    "Medium": {
+      "board_bg_image": "assets/boards/wood.png"
+    },
+    "Dark": {
+      "board_bg_image": "assets/boards/wood.png"
+    }
+  }
+}
