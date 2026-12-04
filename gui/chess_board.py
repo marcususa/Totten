@@ -1,14 +1,14 @@
 import io
+import json
 import tkinter as tk
 from pathlib import Path
 from PIL import Image, ImageTk, ImageDraw
 import customtkinter as ctk
 import chess
-from core.constants import THEME, DEFAULT_BOARD_FILE
+from core.constants import THEME
 import gui.app_state as state
 
 PIECE_PATH = "assets/pieces/"
-DEFAULT_BOARD_BG_PATH = DEFAULT_BOARD_FILE
 
 BOARD_SPACING = {
     "outer_padx": 0,
@@ -42,6 +42,42 @@ def load_piece_image(filename, size=64):
         return None
 
 
+def _load_persisted_square_tiles() -> tuple[Path | None, Path | None]:
+    """Resolve active dark and light square tile image paths from the single assets/tiles folder."""
+    dark_name: str | None = None
+    light_name: str | None = None
+
+    try:
+        from gui.theme_data import load_user_data
+        user_data = load_user_data()
+        t_state = user_data.get("square_tile_state", {})
+        if isinstance(t_state, dict):
+            dark_name = t_state.get("active_dark_tile")
+            light_name = t_state.get("active_light_tile")
+    except Exception:
+        for candidate_json in (ROOT_DIR / "user_data.json", ROOT_DIR / "data" / "user_data.json"):
+            if candidate_json.exists():
+                try:
+                    data = json.loads(candidate_json.read_text(encoding="utf-8"))
+                    t_state = data.get("square_tile_state", {})
+                    dark_name = t_state.get("active_dark_tile")
+                    light_name = t_state.get("active_light_tile")
+                    break
+                except Exception:
+                    pass
+
+    tiles_dir = ROOT_DIR / "assets" / "tiles"
+    dark_path = (tiles_dir / dark_name) if dark_name else None
+    light_path = (tiles_dir / light_name) if light_name else None
+
+    if dark_path and not dark_path.exists():
+        dark_path = None
+    if light_path and not light_path.exists():
+        light_path = None
+
+    return dark_path, light_path
+
+
 PIECE_MAP = {
     'P': 'wp.svg', 'R': 'wr.svg', 'N': 'wn.svg', 'B': 'wb.svg', 'Q': 'wq.svg', 'K': 'wk.svg',
     'p': 'bp.svg', 'r': 'br.svg', 'n': 'bn.svg', 'b': 'bb.svg', 'q': 'bq.svg', 'k': 'bk.svg'
@@ -56,7 +92,7 @@ class ChessBoardWidget(ctk.CTkFrame):
         self.board = chess.Board()
         self.flipped = False
         self.popout_window = None
-        self.is_analyzing = False  # Analysis toggle state for pop-out window
+        self.is_analyzing = False
 
         # Interaction state tracking for dragging and clicking
         self.dragging_piece = None
@@ -73,6 +109,7 @@ class ChessBoardWidget(ctk.CTkFrame):
         self.is_dragging = False
 
         self.image_cache = {}
+        self.tile_cache = {}
 
         self._build_ui()
         self.render_board()
@@ -99,7 +136,6 @@ class ChessBoardWidget(ctk.CTkFrame):
         )
         self.control_panel.grid_propagate(False)
 
-        # Inner button container centered vertically
         self.buttons_container = ctk.CTkFrame(self.control_panel, fg_color="transparent", corner_radius=0)
         self.buttons_container.place(relx=0.5, rely=0.5, anchor="center")
 
@@ -109,7 +145,6 @@ class ChessBoardWidget(ctk.CTkFrame):
         text_color = "#0f172a" if is_light else (THEME.get("text_secondary", "#94a3b8"))
 
         if self.is_popout:
-            # Pop-out layout: Compact buttons with symbols and analysis toggle 'A'
             button_width = panel_width - 4
             button_height = 35
             gap = BOARD_SPACING["control_gap_popout"]
@@ -155,7 +190,6 @@ class ChessBoardWidget(ctk.CTkFrame):
             self.next_button.pack(side="top", anchor="center")
 
         else:
-            # Main app layout: Full descriptive buttons
             button_width = panel_width - 8
             button_height = 32
             gap = BOARD_SPACING["control_gap_main"]
@@ -372,6 +406,7 @@ class ChessBoardWidget(ctk.CTkFrame):
             return
         self.square_size = new_square_size
         self.image_cache.clear()
+        self.tile_cache.clear()
         board_pixel_size = new_square_size * 8
         self.canvas.configure(width=board_pixel_size, height=board_pixel_size)
         if hasattr(self, 'control_panel') and self.control_panel:
@@ -456,10 +491,36 @@ class ChessBoardWidget(ctk.CTkFrame):
                 self.popout_board.board = self.board.copy()
                 self.popout_board.render_board()
 
+    def _get_square_tile_tk(self, tile_path: Path | None) -> ImageTk.PhotoImage | None:
+        """Load and scale a square tile to exact 1:1 (square_size x square_size) aspect."""
+        if not tile_path or not tile_path.exists():
+            return None
+
+        cache_key = (str(tile_path), self.square_size)
+        if cache_key in self.tile_cache:
+            return self.tile_cache[cache_key]
+
+        try:
+            img = Image.open(tile_path).convert("RGBA")
+            # Center-crop to 1:1 square aspect before resizing so images never stretch
+            w, h = img.size
+            side = min(w, h)
+            left = (w - side) // 2
+            top = (h - side) // 2
+            img = img.crop((left, top, left + side, top + side))
+            img = img.resize((self.square_size, self.square_size), Image.Resampling.LANCZOS)
+            tk_img = ImageTk.PhotoImage(img)
+            self.tile_cache[cache_key] = tk_img
+            return tk_img
+        except Exception as e:
+            print(f"Error loading square tile {tile_path}: {e}")
+            return None
+
     def render_board(self):
         import core.constants as const
         active_theme = const.THEME if isinstance(const.THEME, dict) else THEME
 
+        self.tile_cache.clear()
         self.canvas.delete("all")
         self._canvas_images = []
 
@@ -473,8 +534,33 @@ class ChessBoardWidget(ctk.CTkFrame):
 
         board_pixel_size = self.square_size * 8
 
+        # 1. Check square tile images first (dark square has priority; unconfigured side uses theme hex)
+        has_explicit_board_bg = bool(active_theme.get("board_bg_image")) and not bg_disabled
+        persisted_dark, persisted_light = (None, None) if has_explicit_board_bg else _load_persisted_square_tiles()
+        dark_tile_path = persisted_dark
+        light_tile_path = persisted_light
+
+        cfg_dark_tile = active_theme.get("dark_square_image")
+        if cfg_dark_tile:
+            p = Path(cfg_dark_tile) if Path(cfg_dark_tile).is_absolute() else (ROOT_DIR / cfg_dark_tile)
+            dark_tile_path = p if p.exists() else None
+        elif not bg_disabled:
+            dark_tile_path = None
+
+        cfg_light_tile = active_theme.get("light_square_image")
+        if cfg_light_tile:
+            p = Path(cfg_light_tile) if Path(cfg_light_tile).is_absolute() else (ROOT_DIR / cfg_light_tile)
+            light_tile_path = p if p.exists() else None
+        elif not bg_disabled:
+            light_tile_path = None
+
+        dark_tile_tk = self._get_square_tile_tk(dark_tile_path)
+        light_tile_tk = self._get_square_tile_tk(light_tile_path)
+        has_square_tiles = (dark_tile_tk is not None) or (light_tile_tk is not None)
+
+        # 2. Only check explicit custom full-board image when no square tiles are active
         bg_img_file = None
-        if not bg_disabled:
+        if not has_square_tiles and not bg_disabled:
             configured_bg = active_theme.get("board_bg_image")
             if configured_bg:
                 candidate_cfg = Path(configured_bg)
@@ -482,14 +568,6 @@ class ChessBoardWidget(ctk.CTkFrame):
                     candidate_cfg = ROOT_DIR / candidate_cfg
                 if candidate_cfg.exists():
                     bg_img_file = candidate_cfg
-            elif "board_bg_image" not in active_theme:
-                for ext in [".png", ".jpg", ".jpeg", ".bmp", ".gif"]:
-                    candidate = ROOT_DIR / f"board_background{ext}"
-                    if candidate.exists():
-                        bg_img_file = candidate
-                        break
-            if bg_img_file is None and DEFAULT_BOARD_BG_PATH and Path(DEFAULT_BOARD_BG_PATH).exists():
-                bg_img_file = Path(DEFAULT_BOARD_BG_PATH)
 
         base_pil_img = None
         if bg_img_file:
@@ -497,20 +575,20 @@ class ChessBoardWidget(ctk.CTkFrame):
                 img = Image.open(bg_img_file).convert("RGBA")
                 base_pil_img = img.resize((board_pixel_size, board_pixel_size), Image.Resampling.LANCZOS)
             except Exception as e:
-                print(f"Error loading board background image: {e}")
+                print(f"Error loading custom board background image: {e}")
+
+        def hex_to_rgba(hex_str, alpha=140):
+            hex_str = hex_str.lstrip('#')
+            if len(hex_str) == 6:
+                r = int(hex_str[0:2], 16)
+                g = int(hex_str[2:4], 16)
+                b = int(hex_str[4:6], 16)
+                return (r, g, b, alpha)
+            return (181, 136, 99, alpha)
 
         if base_pil_img:
             overlay = Image.new("RGBA", base_pil_img.size, (0, 0, 0, 0))
             draw = ImageDraw.Draw(overlay)
-
-            def hex_to_rgba(hex_str, alpha=140):
-                hex_str = hex_str.lstrip('#')
-                if len(hex_str) == 6:
-                    r = int(hex_str[0:2], 16)
-                    g = int(hex_str[2:4], 16)
-                    b = int(hex_str[4:6], 16)
-                    return (r, g, b, alpha)
-                return (181, 136, 99, alpha)
 
             for row in range(8):
                 for col in range(8):
@@ -520,11 +598,8 @@ class ChessBoardWidget(ctk.CTkFrame):
                     y2 = y1 + self.square_size
 
                     chess_square = self._get_chess_square(row, col)
-
-                    if (row + col) % 2 == 1:
-                        sq_color = hex_to_rgba(dark_color, alpha=200)
-                    else:
-                        sq_color = hex_to_rgba(light_color, alpha=140)
+                    is_dark = (row + col) % 2 == 1
+                    sq_color = hex_to_rgba(dark_color, alpha=200) if is_dark else hex_to_rgba(light_color, alpha=140)
 
                     if self.selected_square == chess_square:
                         sq_color = hex_to_rgba(highlight_color, alpha=180)
@@ -536,6 +611,7 @@ class ChessBoardWidget(ctk.CTkFrame):
             self._canvas_images.append(bg_tk_img)
             self.canvas.create_image(0, 0, image=bg_tk_img, anchor="nw")
         else:
+            # Square-by-square rendering: custom tile image where configured, hex color fallback otherwise
             for row in range(8):
                 for col in range(8):
                     x1 = col * self.square_size
@@ -544,20 +620,30 @@ class ChessBoardWidget(ctk.CTkFrame):
                     y2 = y1 + self.square_size
 
                     chess_square = self._get_chess_square(row, col)
+                    is_dark = (row + col) % 2 == 1
+                    tile_tk = dark_tile_tk if is_dark else light_tile_tk
+                    square_color = dark_color if is_dark else light_color
 
-                    if (row + col) % 2 == 1:
-                        square_color = dark_color
+                    if tile_tk is not None:
+                        self._canvas_images.append(tile_tk)
+                        self.canvas.create_image(x1, y1, image=tile_tk, anchor="nw")
+                        if self.selected_square == chess_square:
+                            hl_overlay = Image.new(
+                                "RGBA",
+                                (self.square_size, self.square_size),
+                                hex_to_rgba(highlight_color, alpha=120),
+                            )
+                            hl_tk = ImageTk.PhotoImage(hl_overlay)
+                            self._canvas_images.append(hl_tk)
+                            self.canvas.create_image(x1, y1, image=hl_tk, anchor="nw")
                     else:
-                        square_color = light_color
-
-                    if self.selected_square == chess_square:
-                        square_color = highlight_color
-
-                    self.canvas.create_rectangle(
-                        x1, y1, x2, y2,
-                        fill=square_color,
-                        outline=""
-                    )
+                        if self.selected_square == chess_square:
+                            square_color = highlight_color
+                        self.canvas.create_rectangle(
+                            x1, y1, x2, y2,
+                            fill=square_color,
+                            outline=""
+                        )
 
         # Render pieces
         for row in range(8):
@@ -590,7 +676,7 @@ class ChessBoardWidget(ctk.CTkFrame):
             outline=border_color,
             width=2
         )
-        
+
     def toggle_popout(self):
         if self.is_popout:
             try:

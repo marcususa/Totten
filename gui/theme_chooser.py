@@ -1,5 +1,7 @@
+from pathlib import Path
 import customtkinter as ctk
 
+from .theme_defaults import resolve_board_default
 from .theme_data import (
     load_all_themes,
     load_user_data,
@@ -427,6 +429,63 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         theme_view.populate_variable_lists(self)
         self.save_mixer_state()
 
+    def _apply_board_default_for_hue_tier(self, hue: str, tier: str):
+        slot_cfg = resolve_board_default(hue, tier)
+        board_bg = slot_cfg.get("board_bg_image")
+        dark_tile = slot_cfg.get("dark_square_image")
+        light_tile = slot_cfg.get("light_square_image")
+
+        user_data = load_user_data()
+        active_theme = dict(user_data.get("active_theme") or {})
+        t_state = dict(user_data.get("square_tile_state") or {})
+        b_state = dict(user_data.get("board_background_state") or {})
+
+        if board_bg:
+            active_theme["board_bg_image"] = board_bg
+            active_theme["board_bg_disabled"] = False
+            active_theme.pop("dark_square_image", None)
+            active_theme.pop("light_square_image", None)
+            t_state["active_dark_tile"] = None
+            t_state["active_light_tile"] = None
+            b_state["active_board_file"] = Path(board_bg).name
+            b_state["resolved_board_file"] = Path(board_bg).name
+            b_state["disabled"] = False
+        elif dark_tile or light_tile:
+            active_theme.pop("board_bg_image", None)
+            active_theme["board_bg_disabled"] = True
+            b_state["disabled"] = True
+            b_state.pop("active_board_file", None)
+            b_state.pop("resolved_board_file", None)
+            if dark_tile:
+                active_theme["dark_square_image"] = dark_tile
+                t_state["active_dark_tile"] = Path(dark_tile).name
+            else:
+                active_theme.pop("dark_square_image", None)
+                t_state["active_dark_tile"] = None
+            if light_tile:
+                active_theme["light_square_image"] = light_tile
+                t_state["active_light_tile"] = Path(light_tile).name
+            else:
+                active_theme.pop("light_square_image", None)
+                t_state["active_light_tile"] = None
+        else:
+            active_theme.pop("board_bg_image", None)
+            active_theme.pop("dark_square_image", None)
+            active_theme.pop("light_square_image", None)
+            active_theme["board_bg_disabled"] = False
+            b_state["disabled"] = False
+            t_state["active_dark_tile"] = None
+            t_state["active_light_tile"] = None
+            b_state.pop("active_board_file", None)
+            b_state.pop("resolved_board_file", None)
+
+        user_data.pop("board_bg_image", None)
+        user_data.pop("board_bg_disabled", None)
+        user_data["active_theme"] = active_theme
+        user_data["square_tile_state"] = t_state
+        user_data["board_background_state"] = b_state
+        save_user_data(user_data, replace=True)
+
     def apply_theme_live(self, hue, tier):
         try:
             tiers = AVAILABLE_THEMES.get(hue, {})
@@ -466,6 +525,7 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             user_data["current_themes"] = themes_list[:10]
 
             save_user_data(user_data, replace=True)
+            self._apply_board_default_for_hue_tier(hue, tier)
             reload_global_theme()
 
             self.board_combo_var.set(hue)
@@ -516,6 +576,8 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             user_data = load_user_data()
             user_data["custom_mixed_theme"] = mixed_tier
             save_user_data(user_data, replace=True)
+            self._apply_board_default_for_hue_tier(color1_hue, c1_tier)
+            reload_global_theme()
             self._refresh_parent()
         except Exception as e:
             print(f"[THEME] Error applying mixed theme: {e}")

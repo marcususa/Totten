@@ -1,6 +1,4 @@
-import os
 import shutil
-import sys
 from pathlib import Path
 from tkinter import messagebox
 import customtkinter as ctk
@@ -13,13 +11,18 @@ from .theme_data import (
     handle_remove_board_background,
 )
 
-MATERIAL_KEYWORDS = ("marble", "metal", "newspaper", "sandstone", "water", "wood")
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
 
 THUMB_WIDTH = 48
 THUMB_HEIGHT = 32
 PREVIEW_WIDTH = THUMB_WIDTH * 3
 PREVIEW_HEIGHT = THUMB_HEIGHT * 3
+
+# Half thumbnail size for square tiles
+TILE_THUMB_WIDTH = THUMB_WIDTH // 2
+TILE_THUMB_HEIGHT = THUMB_HEIGHT // 2
+TILE_PREVIEW_WIDTH = TILE_THUMB_WIDTH * 3
+TILE_PREVIEW_HEIGHT = TILE_THUMB_HEIGHT * 3
 
 
 def get_project_root() -> Path:
@@ -32,12 +35,10 @@ def get_boards_dir() -> Path:
     return boards_dir
 
 
-def detect_material_family(filename: str) -> str | None:
-    stem = Path(filename).stem.lower()
-    for keyword in MATERIAL_KEYWORDS:
-        if keyword in stem:
-            return keyword
-    return None
+def get_tiles_dir() -> Path:
+    tiles_dir = get_project_root() / "assets" / "tiles"
+    tiles_dir.mkdir(parents=True, exist_ok=True)
+    return tiles_dir
 
 
 class ThemeBoardsWindow(ctk.CTkToplevel):
@@ -48,214 +49,344 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
         self.attributes("-topmost", True)
 
         self.boards_dir = get_boards_dir()
+        self.tiles_dir = get_tiles_dir()
+
         self.user_data = load_user_data()
         self.board_state = dict(self.user_data.get("board_background_state", {}))
+        self.tile_state = dict(self.user_data.get("square_tile_state", {}))
 
-        saved_file = self.board_state.get("active_board_file")
-        self.selected_board_name: str | None = saved_file if saved_file else None
+        self.active_board_name: str | None = self.board_state.get("active_board_file") or None
+        self.active_dark_tile: str | None = self.tile_state.get("active_dark_tile") or None
+        self.active_light_tile: str | None = self.tile_state.get("active_light_tile") or None
 
-        saved_recent = self.board_state.get("recent_boards", [])
         self.recent_boards: list[str] = [
-            name for name in saved_recent if isinstance(name, str)
+            name for name in self.board_state.get("recent_boards", []) if isinstance(name, str)
         ]
-        if self.selected_board_name and self.selected_board_name not in self.recent_boards:
-            self.recent_boards.insert(0, self.selected_board_name)
+        if self.active_board_name and self.active_board_name not in self.recent_boards:
+            self.recent_boards.insert(0, self.active_board_name)
+
+        self.recent_dark_tiles: list[str] = [
+            name for name in self.tile_state.get("recent_dark_tiles", []) if isinstance(name, str)
+        ]
+        self.recent_light_tiles: list[str] = [
+            name for name in self.tile_state.get("recent_light_tiles", []) if isinstance(name, str)
+        ]
+
+        # Single highlighted selection across the entire window: (section, file_name)
+        # section is one of: "dark", "light", "board"
+        self.selected_item: tuple[str, str] | None = self._resolve_initial_selection()
 
         self._preview_photos: dict[str, ImageTk.PhotoImage] = {}
 
         self._build_ui()
-        self.refresh_board_grid()
+        self.refresh_all_grids()
         self._fit_window_to_content()
+
+    def _resolve_initial_selection(self) -> tuple[str, str] | None:
+        """Select at most one existing asset on open, prioritizing dark square."""
+        if self.active_dark_tile and (self.tiles_dir / self.active_dark_tile).exists():
+            return ("dark", self.active_dark_tile)
+        if self.active_light_tile and (self.tiles_dir / self.active_light_tile).exists():
+            return ("light", self.active_light_tile)
+        if self.active_board_name and (self.boards_dir / self.active_board_name).exists():
+            return ("board", self.active_board_name)
+        return None
 
     def _fit_window_to_content(self):
         self.update_idletasks()
         window_width = max(self.winfo_reqwidth() + 40, (PREVIEW_WIDTH * 3) + 100)
-        window_height = max(self.winfo_reqheight() + 40, 340)
+        window_height = min(max(self.winfo_reqheight() + 40, 440), 680)
         screen_width = self.winfo_screenwidth()
         screen_height = self.winfo_screenheight()
         x_coord = int((screen_width / 2) - (window_width / 2))
         y_coord = int((screen_height / 2) - (window_height / 2))
         self.geometry(f"{window_width}x{window_height}+{x_coord}+{y_coord}")
-        self.minsize(window_width, window_height)
+        self.minsize(window_width, 380)
 
     def _build_ui(self):
-        main_frame = ctk.CTkFrame(self, fg_color="transparent")
-        main_frame.pack(fill="both", expand=True, padx=15, pady=15)
+        outer_frame = ctk.CTkFrame(self, fg_color="transparent")
+        outer_frame.pack(fill="both", expand=True, padx=12, pady=12)
 
-        self.grid_container = ctk.CTkFrame(main_frame, fg_color="transparent")
-        self.grid_container.pack(fill="both", expand=True)
+        self.scroll_frame = ctk.CTkScrollableFrame(outer_frame, fg_color="transparent")
+        self.scroll_frame.pack(fill="both", expand=True)
+
+        # 1. Custom Full Board Themes
+        ctk.CTkLabel(
+            self.scroll_frame,
+            text="Custom Boards",
+            font=("Arial", 12, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 4))
+
+        self.grid_container = ctk.CTkFrame(self.scroll_frame, fg_color="transparent")
+        self.grid_container.pack(fill="x")
         for col in range(3):
             self.grid_container.grid_columnconfigure(col, weight=1)
 
-        actions_outer = ctk.CTkFrame(main_frame, fg_color="transparent")
-        actions_outer.pack(fill="x", pady=(12, 0))
+        # 2. Dark Square Tiles (Priority default when adding)
+        ctk.CTkLabel(
+            self.scroll_frame,
+            text="Dark Square Tiles",
+            font=("Arial", 12, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(12, 2))
+
+        self.dark_tiles_container = ctk.CTkFrame(self.scroll_frame, fg_color="transparent")
+        self.dark_tiles_container.pack(fill="x")
+
+        # 3. Light Square Tiles
+        ctk.CTkLabel(
+            self.scroll_frame,
+            text="Light Square Tiles",
+            font=("Arial", 12, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(12, 2))
+
+        self.light_tiles_container = ctk.CTkFrame(self.scroll_frame, fg_color="transparent")
+        self.light_tiles_container.pack(fill="x")
+
+        # Action bar with verb-only labels: Add, Apply, Delete
+        actions_outer = ctk.CTkFrame(outer_frame, fg_color="transparent")
+        actions_outer.pack(fill="x", pady=(10, 0))
 
         actions_frame = ctk.CTkFrame(actions_outer, fg_color="transparent")
         actions_frame.pack(anchor="center")
 
         ctk.CTkButton(
             actions_frame,
-            text="Add Background",
+            text="Add",
             height=28,
-            command=self.add_board_background,
+            command=self.handle_add_action,
         ).pack(side="left", padx=6)
 
         ctk.CTkButton(
             actions_frame,
-            text="Apply Board",
+            text="Apply",
             height=28,
-            command=self.apply_selected_board,
+            command=self.handle_apply_action,
         ).pack(side="left", padx=6)
 
         ctk.CTkButton(
             actions_frame,
-            text="Delete Board",
+            text="Delete",
             height=28,
-            command=self.delete_board,
+            command=self.handle_delete_action,
         ).pack(side="left", padx=6)
 
-    def _promote_to_front(self, file_name: str):
-        if file_name in self.recent_boards:
-            self.recent_boards.remove(file_name)
-        self.recent_boards.insert(0, file_name)
-        self.selected_board_name = file_name
-        self._persist_state()
+    def _set_single_selection(self, section: str, file_name: str):
+        """Highlight only one item across board, dark square, and light square sections."""
+        self.selected_item = (section, file_name)
+        if section == "board":
+            if file_name in self.recent_boards:
+                self.recent_boards.remove(file_name)
+            self.recent_boards.insert(0, file_name)
+        elif section == "dark":
+            if file_name in self.recent_dark_tiles:
+                self.recent_dark_tiles.remove(file_name)
+            self.recent_dark_tiles.insert(0, file_name)
+        elif section == "light":
+            if file_name in self.recent_light_tiles:
+                self.recent_light_tiles.remove(file_name)
+            self.recent_light_tiles.insert(0, file_name)
 
-    def _persist_state(self, clear_active: bool = False):
+    def _persist_all_state(self):
         try:
             user_data = load_user_data()
-            state_data = dict(user_data.get("board_background_state", {}))
-            state_data["recent_boards"] = list(self.recent_boards)
-            if clear_active:
-                state_data.pop("active_board_file", None)
-                state_data.pop("resolved_board_file", None)
-            elif self.selected_board_name:
-                state_data["active_board_file"] = self.selected_board_name
-            user_data["board_background_state"] = state_data
+
+            b_state = dict(user_data.get("board_background_state", {}))
+            b_state["recent_boards"] = list(self.recent_boards)
+            if self.active_board_name:
+                b_state["active_board_file"] = self.active_board_name
+                b_state["resolved_board_file"] = self.active_board_name
+            else:
+                b_state.pop("active_board_file", None)
+                b_state.pop("resolved_board_file", None)
+            user_data["board_background_state"] = b_state
+
+            t_state = dict(user_data.get("square_tile_state", {}))
+            t_state["active_dark_tile"] = self.active_dark_tile
+            t_state["active_light_tile"] = self.active_light_tile
+            t_state["recent_dark_tiles"] = list(self.recent_dark_tiles)
+            t_state["recent_light_tiles"] = list(self.recent_light_tiles)
+            user_data["square_tile_state"] = t_state
+
             save_user_data(user_data)
         except Exception as e:
             print(f"[THEME BOARDS] State save failed: {e}")
 
-    def _confirm_delete_existing(self, file_name: str) -> bool:
+    def _confirm_dialog(self, title: str, message: str) -> bool:
         was_topmost = bool(self.attributes("-topmost"))
         self.attributes("-topmost", False)
         try:
-            return messagebox.askyesno(
-                title="File Already Exists",
-                message=f'"{file_name}" already exists. Do you want to delete the current file with the same name?',
-                parent=self,
-            )
+            return messagebox.askyesno(title=title, message=message, parent=self)
         finally:
             self.attributes("-topmost", was_topmost)
 
-    def _existing_disk_files(self) -> dict[str, Path]:
+    def _existing_disk_files(self, directory: Path) -> dict[str, Path]:
         found: dict[str, Path] = {}
-        if not self.boards_dir.exists():
+        if not directory.exists():
             return found
-        for entry in sorted(self.boards_dir.iterdir(), key=lambda p: p.name.lower()):
-            if not entry.is_file() or entry.suffix.lower() not in IMAGE_EXTENSIONS:
-                continue
-            found[entry.name] = entry
+        for entry in sorted(directory.iterdir(), key=lambda p: p.name.lower()):
+            if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS:
+                found[entry.name] = entry
         return found
 
-    def get_slot_entries(self) -> list[dict]:
-        found = self._existing_disk_files()
+    def get_board_slot_entries(self) -> list[dict]:
+        """Return custom board images plus a single '+' slot."""
+        found = self._existing_disk_files(self.boards_dir)
         slots: list[dict] = []
         used_names: set[str] = set()
-        filled_materials: set[str] = set()
 
         for name in list(self.recent_boards):
             if name in found and name not in used_names:
                 used_names.add(name)
-                mat = detect_material_family(name)
-                if mat:
-                    filled_materials.add(mat)
                 slots.append({
-                    "key": mat or Path(name).stem.lower(),
-                    "label": None,
+                    "key": Path(name).stem.lower(),
+                    "label": Path(name).stem.replace("_", " ").title(),
                     "path": found[name],
                     "exists": True,
-                })
-
-        for mat in MATERIAL_KEYWORDS:
-            canonical_name = f"{mat}.png"
-            matching = [
-                fname for fname in sorted(found.keys(), key=lambda s: s.lower())
-                if fname not in used_names and detect_material_family(fname) == mat
-            ]
-            if canonical_name in found and canonical_name not in used_names:
-                used_names.add(canonical_name)
-                filled_materials.add(mat)
-                slots.append({
-                    "key": mat,
-                    "label": None,
-                    "path": found[canonical_name],
-                    "exists": True,
-                })
-            elif matching:
-                chosen = matching[0]
-                used_names.add(chosen)
-                filled_materials.add(mat)
-                slots.append({
-                    "key": mat,
-                    "label": None,
-                    "path": found[chosen],
-                    "exists": True,
-                })
-            elif mat not in filled_materials:
-                slots.append({
-                    "key": mat,
-                    "label": mat.capitalize(),
-                    "path": self.boards_dir / canonical_name,
-                    "exists": False,
+                    "is_add_button": False,
                 })
 
         for name in sorted(found.keys(), key=lambda s: s.lower()):
             if name not in used_names:
                 used_names.add(name)
-                mat = detect_material_family(name)
-                if mat:
-                    filled_materials.add(mat)
                 slots.append({
-                    "key": mat or Path(name).stem.lower(),
-                    "label": None,
+                    "key": Path(name).stem.lower(),
+                    "label": Path(name).stem.replace("_", " ").title(),
                     "path": found[name],
                     "exists": True,
+                    "is_add_button": False,
                 })
+
+        slots.append({
+            "key": "add_custom_board",
+            "label": "+",
+            "path": self.boards_dir / "custom_board.png",
+            "exists": False,
+            "is_add_button": True,
+        })
+        return slots
+
+    def get_tile_slot_entries(self, side: str) -> list[dict]:
+        """Return shared tiles from assets/tiles plus a single '+' slot."""
+        found = self._existing_disk_files(self.tiles_dir)
+        recent = self.recent_light_tiles if side == "light" else self.recent_dark_tiles
+
+        slots: list[dict] = []
+        used_names: set[str] = set()
+
+        for name in list(recent):
+            if name in found and name not in used_names:
+                used_names.add(name)
+                slots.append({
+                    "key": Path(name).stem.lower(),
+                    "label": Path(name).stem.replace("_", " ").title(),
+                    "path": found[name],
+                    "exists": True,
+                    "is_add_button": False,
+                })
+
+        for name in sorted(found.keys(), key=lambda s: s.lower()):
+            if name not in used_names:
+                used_names.add(name)
+                slots.append({
+                    "key": Path(name).stem.lower(),
+                    "label": Path(name).stem.replace("_", " ").title(),
+                    "path": found[name],
+                    "exists": True,
+                    "is_add_button": False,
+                })
+
+        slots.append({
+            "key": f"add_{side}_tile",
+            "label": "+",
+            "path": self.tiles_dir / f"custom_{side}_tile.png",
+            "exists": False,
+            "is_add_button": True,
+        })
 
         return slots
 
-    def _draw_missing_slot(self, canvas: ctk.CTkCanvas, width: int, height: int, label: str):
+    def _draw_plus_slot(
+        self,
+        canvas: ctk.CTkCanvas,
+        width: int,
+        height: int,
+        compact: bool = False,
+    ):
+        """Draw a single '+' symbol with no text label."""
         canvas.delete("all")
         canvas.create_rectangle(2, 2, width - 2, height - 2, outline="#666666", dash=(4, 2))
         cx, cy = width // 2, height // 2
-        arm = 7
-        plus_cy = cy - 16
-        canvas.create_line(cx - arm, plus_cy, cx + arm, plus_cy, fill="#9ca3af", width=2)
-        canvas.create_line(cx, plus_cy - arm, cx, plus_cy + arm, fill="#9ca3af", width=2)
-        canvas.create_text(
-            cx,
-            cy + 20,
-            text=label,
-            fill="#d1d5db",
-            font=("Arial", 11, "bold"),
-        )
+        arm = 4 if compact else 7
+        line_width = 2
+        canvas.create_line(cx - arm, cy, cx + arm, cy, fill="#9ca3af", width=line_width)
+        canvas.create_line(cx, cy - arm, cx, cy + arm, fill="#9ca3af", width=line_width)
 
-    def refresh_board_grid(self):
+    def _render_tile_row(self, container: ctk.CTkFrame, side: str):
+        for widget in container.winfo_children():
+            widget.destroy()
+
+        slots = self.get_tile_slot_entries(side)
+
+        for slot in slots:
+            file_name = slot["path"].name
+            exists = slot["exists"]
+            is_add = slot["is_add_button"]
+            photo_key = f"{side}:{file_name}"
+
+            is_selected = (not is_add and exists and self.selected_item == (side, file_name))
+            card = ctk.CTkFrame(
+                container,
+                border_width=2,
+                border_color="#3b82f6" if is_selected else "#555555",
+                corner_radius=5,
+            )
+            card.pack(side="left", padx=4, pady=2)
+
+            canvas = ctk.CTkCanvas(
+                card,
+                width=TILE_PREVIEW_WIDTH,
+                height=TILE_PREVIEW_HEIGHT,
+                bg="#2b2b2b",
+                highlightthickness=0,
+                cursor="hand2",
+            )
+            canvas.pack(padx=4, pady=4)
+
+            if exists:
+                try:
+                    img = Image.open(slot["path"]).convert("RGB")
+                    img = img.resize((TILE_PREVIEW_WIDTH, TILE_PREVIEW_HEIGHT), Image.Resampling.LANCZOS)
+                    photo = ImageTk.PhotoImage(img)
+                    self._preview_photos[photo_key] = photo
+                    canvas.create_image(TILE_PREVIEW_WIDTH // 2, TILE_PREVIEW_HEIGHT // 2, image=photo)
+                    canvas.bind("<Button-1>", lambda _event, s=side, fn=file_name: self.select_item(s, fn))
+                    card.bind("<Button-1>", lambda _event, s=side, fn=file_name: self.select_item(s, fn))
+                    continue
+                except Exception:
+                    pass
+
+            self._draw_plus_slot(canvas, TILE_PREVIEW_WIDTH, TILE_PREVIEW_HEIGHT, compact=True)
+            canvas.bind("<Button-1>", lambda _event, s=side: self.add_square_tile(s))
+            card.bind("<Button-1>", lambda _event, s=side: self.add_square_tile(s))
+
+    def refresh_all_grids(self):
         for widget in self.grid_container.winfo_children():
             widget.destroy()
         self._preview_photos.clear()
 
-        slots = self.get_slot_entries()
+        slots = self.get_board_slot_entries()
 
         for idx, slot in enumerate(slots):
             row_idx = idx // 3
             col_slot = idx % 3
             file_name = slot["path"].name
             exists = slot["exists"]
-            label_text = slot["label"] or slot["key"].capitalize()
+            is_add = slot["is_add_button"]
 
-            is_selected = (self.selected_board_name == file_name and exists)
+            is_selected = (not is_add and exists and self.selected_item == ("board", file_name))
             card = ctk.CTkFrame(
                 self.grid_container,
                 border_width=2,
@@ -279,28 +410,41 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
                     img = Image.open(slot["path"]).convert("RGB")
                     img = img.resize((PREVIEW_WIDTH, PREVIEW_HEIGHT), Image.Resampling.LANCZOS)
                     photo = ImageTk.PhotoImage(img)
-                    self._preview_photos[file_name] = photo
+                    self._preview_photos[f"board:{file_name}"] = photo
                     canvas.create_image(PREVIEW_WIDTH // 2, PREVIEW_HEIGHT // 2, image=photo)
-                    canvas.bind("<Button-1>", lambda _event, fn=file_name: self.select_board(fn))
-                    card.bind("<Button-1>", lambda _event, fn=file_name: self.select_board(fn))
+                    canvas.bind("<Button-1>", lambda _event, fn=file_name: self.select_item("board", fn))
+                    card.bind("<Button-1>", lambda _event, fn=file_name: self.select_item("board", fn))
+                    continue
                 except Exception:
-                    self._draw_missing_slot(canvas, PREVIEW_WIDTH, PREVIEW_HEIGHT, label_text)
-                    canvas.bind("<Button-1>", lambda _event, m=slot["key"]: self.add_board_background(m))
-                    card.bind("<Button-1>", lambda _event, m=slot["key"]: self.add_board_background(m))
-            else:
-                self._draw_missing_slot(canvas, PREVIEW_WIDTH, PREVIEW_HEIGHT, label_text)
-                canvas.bind("<Button-1>", lambda _event, m=slot["key"]: self.add_board_background(m))
-                card.bind("<Button-1>", lambda _event, m=slot["key"]: self.add_board_background(m))
+                    pass
 
-    def select_board(self, file_name: str):
-        self._promote_to_front(file_name)
-        self.refresh_board_grid()
+            self._draw_plus_slot(canvas, PREVIEW_WIDTH, PREVIEW_HEIGHT, compact=False)
+            canvas.bind("<Button-1>", lambda _event: self.add_board_background())
+            card.bind("<Button-1>", lambda _event: self.add_board_background())
 
-    def add_board_background(self, target_material: str | None = None):
+        self._render_tile_row(self.dark_tiles_container, "dark")
+        self._render_tile_row(self.light_tiles_container, "light")
+
+    def select_item(self, section: str, file_name: str):
+        self._set_single_selection(section, file_name)
+        self.refresh_all_grids()
+
+    def handle_add_action(self):
+        """Generic Add button prioritizes Dark Square Tiles unless Light or Board is targeted."""
+        if self.selected_item and self.selected_item[0] == "light":
+            self.add_square_tile("light")
+        elif self.selected_item and self.selected_item[0] == "board":
+            self.add_board_background()
+        else:
+            self.add_square_tile("dark")
+
+    def add_square_tile(self, side: str):
+        side_title = "Light Square Tile" if side == "light" else "Dark Square Tile"
+
         self.attributes("-topmost", False)
         try:
             file_path = ctk.filedialog.askopenfilename(
-                title="Add Board Background to /assets/boards/",
+                title=f"Add {side_title}",
                 filetypes=[("Image Files", "*.png *.jpg *.jpeg *.bmp *.gif *.webp")],
                 parent=self,
             )
@@ -311,73 +455,201 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
             return
 
         src = Path(file_path)
-        matched_mat = target_material or detect_material_family(src.name)
+        dest = self.tiles_dir / src.name
 
-        if matched_mat:
-            dest_name = f"{matched_mat}.png"
-            dest = self.boards_dir / dest_name
-            if dest.exists() and src.resolve() != dest.resolve():
-                if not self._confirm_delete_existing(dest_name):
-                    return
-                dest.unlink()
-            try:
-                img = Image.open(src).convert("RGB")
-                img.save(dest, format="PNG")
-                self._promote_to_front(dest.name)
-                self.refresh_board_grid()
-                self._fit_window_to_content()
-                return
-            except Exception as e:
-                print(f"[THEME BOARDS] Save failed ({dest_name}): {e}")
-
-        dest = self.boards_dir / src.name
         if dest.exists() and src.resolve() != dest.resolve():
-            if not self._confirm_delete_existing(dest.name):
+            if not self._confirm_dialog(
+                "File Already Exists",
+                f'"{src.name}" already exists. Do you want to replace it?',
+            ):
                 return
             dest.unlink()
 
         try:
             if src.resolve() != dest.resolve():
                 shutil.copy2(src, dest)
-            self._promote_to_front(dest.name)
-            self.refresh_board_grid()
+
+            self._set_single_selection(side, dest.name)
+            self._persist_all_state()
+            self.refresh_all_grids()
             self._fit_window_to_content()
         except Exception as e:
-            print(f"[THEME BOARDS] Copy failed: {e}")
-            handle_board_background_upload(file_path)
+            print(f"[THEME BOARDS] Tile save failed ({dest.name}): {e}")
 
-    def apply_selected_board(self):
-        if not self.selected_board_name:
+    def add_board_background(self):
+        self.attributes("-topmost", False)
+        try:
+            file_path = ctk.filedialog.askopenfilename(
+                title="Add Custom Board Image",
+                filetypes=[("Image Files", "*.png *.jpg *.jpeg *.bmp *.gif *.webp")],
+                parent=self,
+            )
+        finally:
+            self.attributes("-topmost", True)
+
+        if not file_path:
             return
 
-        chosen_path = self.boards_dir / self.selected_board_name
-        if not chosen_path.exists():
-            return
-
-        self._promote_to_front(self.selected_board_name)
+        src = Path(file_path)
+        dest = self.boards_dir / src.name
+        if dest.exists() and src.resolve() != dest.resolve():
+            if not self._confirm_dialog(
+                "File Already Exists",
+                f'"{src.name}" already exists. Do you want to replace it?',
+            ):
+                return
+            dest.unlink()
 
         try:
-            handle_board_background_upload(str(chosen_path))
-            user_data = load_user_data()
-            state_data = dict(user_data.get("board_background_state", {}))
-            state_data["active_board_file"] = self.selected_board_name
-            state_data["resolved_board_file"] = chosen_path.name
-            state_data["recent_boards"] = list(self.recent_boards)
-            user_data["board_background_state"] = state_data
-            save_user_data(user_data)
-            os.execv(sys.executable, [sys.executable] + sys.argv)
+            if src.resolve() != dest.resolve():
+                shutil.copy2(src, dest)
+            self._set_single_selection("board", dest.name)
+            self._persist_all_state()
+            self.refresh_all_grids()
+            self._fit_window_to_content()
         except Exception as e:
-            print(f"[THEME BOARDS] Apply failed: {e}")
+            print(f"[THEME BOARDS] Board copy failed: {e}")
 
-    def delete_board(self):
-        if not self.selected_board_name:
+    def handle_apply_action(self):
+        """Apply the single highlighted selection to the board configuration."""
+        if not self.selected_item:
             return
 
-        target_name = self.selected_board_name
-        target_path = self.boards_dir / target_name
+        section, file_name = self.selected_item
 
-        if target_name in self.recent_boards:
-            self.recent_boards.remove(target_name)
+        if section == "dark":
+            chosen_path = self.tiles_dir / file_name
+            if not chosen_path.exists():
+                return
+            self.active_dark_tile = file_name
+            self.active_board_name = None
+            try:
+                handle_remove_board_background()
+            except Exception:
+                pass
+            self._persist_all_state()
+
+        elif section == "light":
+            chosen_path = self.tiles_dir / file_name
+            if not chosen_path.exists():
+                return
+            self.active_light_tile = file_name
+            self.active_board_name = None
+            try:
+                handle_remove_board_background()
+            except Exception:
+                pass
+            self._persist_all_state()
+
+        elif section == "board":
+            chosen_path = self.boards_dir / file_name
+            if not chosen_path.exists():
+                return
+            self.active_board_name = file_name
+            self.active_dark_tile = None
+            self.active_light_tile = None
+            try:
+                handle_board_background_upload(str(chosen_path))
+            except Exception as e:
+                print(f"[THEME BOARDS] Board upload handler failed: {e}")
+            self._persist_all_state()
+        self.refresh_all_grids()
+        self._refresh_live_ui()
+
+    def _refresh_live_ui(self) -> bool:
+        """Refresh open ChessBoardWidget instances and workspace hooks without restarting."""
+        refreshed = False
+
+        try:
+            import gui.app_state as app_state
+            workspace = getattr(app_state, "workspace", None)
+            if workspace is not None:
+                for hook_name in ("refresh_theme", "on_theme_applied", "apply_theme", "refresh_board"):
+                    hook = getattr(workspace, hook_name, None)
+                    if callable(hook):
+                        hook()
+                        refreshed = True
+                        break
+        except Exception as e:
+            print(f"[THEME BOARDS] Workspace refresh hook failed: {e}")
+
+        roots = []
+        if self.master is not None:
+            try:
+                roots.append(self.master.winfo_toplevel())
+            except Exception:
+                roots.append(self.master)
+        roots.append(self)
+
+        visited = set()
+        stack = list(roots)
+        while stack:
+            widget = stack.pop()
+            if widget is None or id(widget) in visited:
+                continue
+            visited.add(id(widget))
+
+            if widget.__class__.__name__ == "ChessBoardWidget":
+                try:
+                    if hasattr(widget, "tile_cache"):
+                        widget.tile_cache.clear()
+                    if hasattr(widget, "image_cache"):
+                        widget.image_cache.clear()
+                    if hasattr(widget, "_canvas_images"):
+                        widget._canvas_images.clear()
+                    if hasattr(widget, "render_board"):
+                        widget.render_board()
+                        refreshed = True
+                    popout = getattr(widget, "popout_board", None)
+                    if popout is not None and hasattr(popout, "render_board"):
+                        if hasattr(popout, "tile_cache"):
+                            popout.tile_cache.clear()
+                        if hasattr(popout, "_canvas_images"):
+                            popout._canvas_images.clear()
+                        popout.render_board()
+                except Exception as e:
+                    print(f"[THEME BOARDS] Board live refresh failed: {e}")
+
+            try:
+                stack.extend(widget.winfo_children())
+            except Exception:
+                pass
+
+        return refreshed
+
+    def handle_delete_action(self):
+        """Confirm deletion via pop-out dialog, then delete the single selected asset."""
+        if not self.selected_item:
+            return
+
+        section, target_name = self.selected_item
+        if not self._confirm_dialog(
+            "Confirm Delete",
+            f'Are you sure you want to delete "{target_name}"?',
+        ):
+            return
+
+        if section in ("dark", "light"):
+            target_path = self.tiles_dir / target_name
+            if target_name in self.recent_dark_tiles:
+                self.recent_dark_tiles.remove(target_name)
+            if target_name in self.recent_light_tiles:
+                self.recent_light_tiles.remove(target_name)
+            if self.active_dark_tile == target_name:
+                self.active_dark_tile = None
+            if self.active_light_tile == target_name:
+                self.active_light_tile = None
+
+        else:
+            target_path = self.boards_dir / target_name
+            if target_name in self.recent_boards:
+                self.recent_boards.remove(target_name)
+            if self.active_board_name == target_name:
+                self.active_board_name = None
+                try:
+                    handle_remove_board_background()
+                except Exception as e:
+                    print(f"[THEME BOARDS] Clear active background failed: {e}")
 
         try:
             if target_path.exists() and target_path.is_file():
@@ -385,14 +657,7 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
         except Exception as e:
             print(f"[THEME BOARDS] Delete failed ({target_name}): {e}")
 
-        self.selected_board_name = self.recent_boards[0] if self.recent_boards else None
-        self._persist_state(clear_active=(self.selected_board_name is None))
-
-        if self.selected_board_name is None:
-            try:
-                handle_remove_board_background()
-            except Exception as e:
-                print(f"[THEME BOARDS] Clear active background failed: {e}")
-
-        self.refresh_board_grid()
+        self.selected_item = None
+        self._persist_all_state()
+        self.refresh_all_grids()
         self._fit_window_to_content()
