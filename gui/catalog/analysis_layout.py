@@ -31,7 +31,7 @@ class AnalysisLayoutMixin:
     def _handle_keypress(self, event=None):
         if event and event.keysym in ("f", "F"):
             self.on_flip_board()
-        return "break"
+            return "break"
 
     def _handle_left(self, event=None):
         if hasattr(self, "on_prev_move") and callable(self.on_prev_move):
@@ -39,7 +39,7 @@ class AnalysisLayoutMixin:
                 self.on_prev_move(event)
             except TypeError:
                 self.on_prev_move()
-        return "break"
+            return "break"
 
     def _handle_right(self, event=None):
         if hasattr(self, "on_next_move") and callable(self.on_next_move):
@@ -47,7 +47,7 @@ class AnalysisLayoutMixin:
                 self.on_next_move(event)
             except TypeError:
                 self.on_next_move()
-        return "break"
+            return "break"
 
     def _handle_up(self, event=None):
         if hasattr(self, "on_first_move") and callable(self.on_first_move):
@@ -55,7 +55,7 @@ class AnalysisLayoutMixin:
                 self.on_first_move(event)
             except TypeError:
                 self.on_first_move()
-        return "break"
+            return "break"
 
     def _handle_down(self, event=None):
         if hasattr(self, "on_last_move") and callable(self.on_last_move):
@@ -63,7 +63,7 @@ class AnalysisLayoutMixin:
                 self.on_last_move(event)
             except TypeError:
                 self.on_last_move()
-        return "break"
+            return "break"
 
     def _bind_keys(self, event=None):
         top = self.winfo_toplevel()
@@ -221,12 +221,12 @@ class AnalysisLayoutMixin:
                     btn.bind("<Enter>", lambda e, b=btn, m=mode_key, f=frm: on_btn_enter(b, m, f))
                     btn.bind("<Leave>", lambda e, b=btn, m=mode_key, f=frm: on_btn_leave(b, m, f))
 
-                if mode_key == "review":
-                    self.btn_review, self.frame_review = btn, frm
-                elif mode_key == "candidates":
-                    self.btn_candidates, self.frame_candidates = btn, frm
-                elif mode_key == "standard":
-                    self.btn_standard, self.frame_standard = btn, frm
+                    if mode_key == "review":
+                        self.btn_review, self.frame_review = btn, frm
+                    elif mode_key == "candidates":
+                        self.btn_candidates, self.frame_candidates = btn, frm
+                    elif mode_key == "standard":
+                        self.btn_standard, self.frame_standard = btn, frm
 
                 btn.pack(fill="both", expand=True)
                 return btn
@@ -295,8 +295,11 @@ class AnalysisLayoutMixin:
         )
 
         self.pv_textbox._textbox.configure(font=("Arial", 11), highlightthickness=0, takefocus=0, wrap="word")
-        self.pv_textbox.tag_config("active_move", background=THEME["active_tracker_bg"],
-                                   foreground=THEME["active_tracker_fg"])
+        self.pv_textbox.tag_config(
+            "active_move",
+            background=THEME.get("active_tracker_bg", THEME.get("btn_active", THEME.get("bg_surface"))),
+            foreground=THEME.get("active_tracker_fg", THEME.get("text_primary")),
+        )
         self.pv_textbox.pack(fill="both", expand=True, padx=0, pady=2)
 
         self.right_analysis_panel = ctk.CTkFrame(self.main_container, fg_color="transparent")

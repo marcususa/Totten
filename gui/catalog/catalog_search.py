@@ -102,7 +102,7 @@ class CatalogSearchMixin:
                 text_color=THEME["text_primary"],
                 fg_color=THEME["btn_hover"],
                 hover_color=THEME["btn_hover"],
-                checkmark_color=THEME.get("active_tracker_fg", THEME["text_primary"]),
+                checkmark_color=THEME.get("active_tracker_fg", THEME.get("text_primary")),
                 border_color=THEME["btn_hover"],
                 border_width=2
             )

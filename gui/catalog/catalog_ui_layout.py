@@ -110,7 +110,11 @@ class CatalogUIMixin:
         ).pack(side="left", padx=(0, 4))
 
         for eco_letter in ["A", "B", "C", "D", "E"]:
-            btn_color = THEME.get("btn_active") if getattr(self, "active_eco_letter", None) == eco_letter else THEME.get("btn_initial")
+            btn_color = (
+                THEME.get("btn_active")
+                if getattr(self, "active_eco_letter", None) == eco_letter
+                else THEME.get("btn_initial")
+            )
             eco_btn = ctk.CTkButton(
                 self.eco_filter_frame,
                 text=eco_letter,
@@ -265,7 +269,11 @@ class CatalogUIMixin:
             grouped_by_opening[op_name].append(item_data)
 
         if not grouped_by_opening:
-            empty_msg = f"No catalog entries found matching '{query_str}'." if query_str else "No catalog entries matching the selected criteria."
+            empty_msg = (
+                f"No catalog entries found matching '{query_str}'."
+                if query_str
+                else "No catalog entries matching the selected criteria."
+            )
             lbl_empty = ctk.CTkLabel(
                 self.cards_scroll_frame,
                 text=empty_msg,
@@ -276,13 +284,25 @@ class CatalogUIMixin:
             self.lbl_tag_count.configure(text=f"Opening: {self.active_opening_filter or 'All'}")
             return
 
-        panel_bg = THEME.get("bg_panel", "#591010")
-        surface_bg = THEME.get("bg_surface", "#7f1d1d")
-        elevated_bg = THEME.get("bg_elevated", THEME.get("progress_bg", surface_bg))
-        recessed_bg = THEME.get("bg_recessed", panel_bg)
-        pill_bg = THEME.get("pill_bg", THEME.get("btn_initial", "#951f1f"))
-        pill_hover = THEME.get("pill_hover", THEME.get("btn_hover", "#d52020"))
-        pill_border = THEME.get("pill_border", THEME.get("border_color", "#ef4444"))
+        panel_bg = THEME.get("bg_panel")
+        surface_bg = THEME.get("bg_surface")
+        pill_bg = THEME.get("pill_bg") or THEME.get("btn_initial") or surface_bg
+        pill_hover = THEME.get("pill_hover") or THEME.get("btn_hover") or pill_bg
+        pill_border = THEME.get("pill_border") or THEME.get("border_color")
+
+        # Use Color 2 / UI theme keys directly so DEFAULT_THEME's red bg_elevated/bg_recessed cannot leak
+        elevated_bg = (
+            THEME.get("btn_hover")
+            or THEME.get("btn_initial")
+            or pill_bg
+            or surface_bg
+        )
+        recessed_bg = (
+            THEME.get("btn_active")
+            or THEME.get("active_tracker_bg")
+            or THEME.get("btn_initial")
+            or panel_bg
+        )
 
         for op_name, items in grouped_by_opening.items():
             total_opening_games = sum(len(it.get("instances", [])) for it in items)
@@ -307,10 +327,9 @@ class CatalogUIMixin:
                 text=f"{op_name} ({total_opening_games} games)",
                 anchor="w",
                 font=("Arial", 13, "bold"),
-                text_color=THEME.get("text_primary", "#ffffff"),
+                text_color=THEME.get("text_primary"),
                 fg_color="transparent"
             ).grid(row=0, column=0, sticky="w")
-
 
             content_container = ctk.CTkFrame(op_frame, fg_color="transparent")
             content_container.pack(fill="x", padx=8, pady=(0, 6))
@@ -332,7 +351,7 @@ class CatalogUIMixin:
                 row_container = ctk.CTkFrame(
                     content_container,
                     fg_color=pill_bg,
-                    border_color=THEME.get("border_color"),
+                    border_color=pill_border,
                     border_width=1,
                     corner_radius=6,
                     height=36
@@ -343,7 +362,7 @@ class CatalogUIMixin:
 
                 row_label = ctk.CTkLabel(
                     row_container,
-                    text=f"  {sub_expand}  {variation} ({len(instances)} games)",
+                    text=f" {sub_expand} {variation} ({len(instances)} games)",
                     anchor="w",
                     fg_color="transparent",
                     text_color=THEME.get("text_primary"),
@@ -356,7 +375,7 @@ class CatalogUIMixin:
                     text=f"ECO {eco}",
                     font=("Arial", 11, "bold"),
                     text_color=THEME.get("text_primary"),
-                    fg_color=THEME.get("bg_panel"),
+                    fg_color=recessed_bg,
                     corner_radius=4,
                     padx=8,
                     pady=2
@@ -377,7 +396,7 @@ class CatalogUIMixin:
                 )
 
                 if is_expanded:
-                    # Layer 3: Expanded games drawer uses elevated_bg with a distinct border
+                    # Layer 3: Expanded games drawer uses elevated_bg aligned with Color 2 theme tokens
                     sub_container = ctk.CTkFrame(
                         content_container,
                         fg_color=elevated_bg,
@@ -407,7 +426,7 @@ class CatalogUIMixin:
                             anchor="w",
                             fg_color="transparent",
                             hover_color=pill_hover,
-                            text_color=THEME.get("text_primary", "#ffffff"),
+                            text_color=THEME.get("text_primary"),
                             font=("Arial", 11, "bold"),
                             corner_radius=6,
                             height=28,
@@ -420,21 +439,19 @@ class CatalogUIMixin:
 
                         def load_more_games(gk=group_key):
                             current = self.group_display_limits.get(gk, 15)
-                            self.group_display_limits[gk] = current + 20
+                            self.group_display_limits[gk] = current + 15
                             self.refresh_current_view()
 
                         more_btn = ctk.CTkButton(
                             sub_container,
-                            text=f"↓ Load More ({remaining} remaining)...",
+                            text=f"Show more ({remaining} remaining)",
                             anchor="center",
-                            fg_color=pill_bg,
+                            fg_color=THEME.get("btn_initial") or pill_bg,
                             hover_color=pill_hover,
-                            text_color=THEME.get("text_primary", "#ffffff"),
+                            text_color=THEME.get("text_primary"),
                             font=("Arial", 11, "bold"),
                             corner_radius=6,
-                            height=28,
+                            height=26,
                             command=load_more_games
                         )
-                        more_btn.pack(fill="x", padx=10, pady=6)
-
-        self.lbl_tag_count.configure(text=f"Opening: {self.active_opening_filter or 'All'}")
+                        more_btn.pack(fill="x", padx=10, pady=(4, 6))

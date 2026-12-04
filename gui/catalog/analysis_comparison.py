@@ -514,6 +514,7 @@ class ComparisonWindowController:
                 pass
 
         win = ctk.CTkToplevel(self.owner)
+        win.title("Move Search Results")
         win.geometry(COMPARE_WINDOW_GEOMETRY)
         win.configure(fg_color=_theme_color("bg_panel"))
 
