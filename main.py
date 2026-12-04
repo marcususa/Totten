@@ -43,6 +43,7 @@ def initialize_dynamic_theme():
         except Exception as e:
             print(f"[THEME] Error loading dynamic theme into constants: {e}")
 
+
 initialize_dynamic_theme()
 
 import tkinter as tk
@@ -118,19 +119,30 @@ class Totten(ctk.CTk):
     def _handle_global_navigation(self, target_view, *args, **kwargs):
         """Catches centralized navigation requests broadcasted from app_state hub (Downstream Analysis Handoff)."""
         if target_view == "catalog_analysis":
-            self.show_workspace("analysis", initial_games=state.catalog_state.get("active_games"),
-                               target_game=state.catalog_state.get("active_focus"),
-                               active_index=state.catalog_state.get("active_index"))
+            self.show_workspace(
+                "analysis",
+                initial_games=state.catalog_state.get("active_games"),
+                target_game=state.catalog_state.get("active_focus"),
+                active_index=state.catalog_state.get("active_index")
+            )
         elif target_view == "mixed_analysis":
-            self.show_workspace("mixed_analysis", initial_games=state.mixed_state.get("active_games"),
-                               filename=state.mixed_state.get("current_filename"))
+            self.show_workspace(
+                "mixed_analysis",
+                initial_games=state.mixed_state.get("active_games"),
+                filename=state.mixed_state.get("current_filename")
+            )
         elif target_view == "patterns_analysis":
             initial_games = kwargs.get("initial_games") or state.patterns_state.get("active_games")
             target_game = kwargs.get("target_game") or state.patterns_state.get("active_focus")
             active_index = kwargs.get("active_index", state.patterns_state.get("active_index", 0))
             target_piece = kwargs.get("target_piece") or state.patterns_state.get("target_piece", "N")
-            self.show_workspace("patterns_analysis", initial_games=initial_games, target_game=target_game,
-                               active_index=active_index, target_piece=target_piece)
+            self.show_workspace(
+                "patterns_analysis",
+                initial_games=initial_games,
+                target_game=target_game,
+                active_index=active_index,
+                target_piece=target_piece
+            )
 
     def _unmount_cached_workspaces(self):
         """Destroys cached secondary workspaces so they rebuild cleanly on next visit."""
@@ -154,23 +166,33 @@ class Totten(ctk.CTk):
                 setattr(self, attr, None)
 
     def refresh_active_ui(self):
-        """Reloads THEME, unmounts cached workspaces, refreshes sidebar, and opens Analysis."""
+        """Reloads THEME, unmounts cached workspaces, refreshes sidebar, and rebuilds active workspace."""
         reload_global_theme()
 
         try:
-            self.configure(fg_color=THEME.get("bg_panel", "#2b2b2b"))
+            self.configure(fg_color=THEME.get("bg_panel"))
         except Exception:
             pass
+
+        if getattr(state, "catalog_workspace", None) is not None:
+            try:
+                if state.catalog_workspace.winfo_exists():
+                    state.catalog_workspace.destroy()
+            except Exception:
+                pass
+            state.catalog_workspace = None
 
         self._unmount_cached_workspaces()
         refresh_sidebar(self)
 
-        self.show_workspace(
-            "analysis",
-            initial_games=state.catalog_state.get("active_games"),
-            target_game=state.catalog_state.get("active_focus"),
-            active_index=state.catalog_state.get("active_index", 0),
-        )
+        target = state.current_workspace_key or "analysis"
+        kwargs = dict(state.current_workspace_kwargs or {})
+        if target == "analysis":
+            kwargs.setdefault("initial_games", state.catalog_state.get("active_games"))
+            kwargs.setdefault("target_game", state.catalog_state.get("active_focus"))
+            kwargs.setdefault("active_index", state.catalog_state.get("active_index", 0))
+
+        self.show_workspace(target, **kwargs)
         return True
 
     def show_workspace(self, target, *args, **kwargs):
@@ -178,11 +200,20 @@ class Totten(ctk.CTk):
         state.set_current_workspace(target, kwargs)
 
         # Hide all main workspaces first
-        for ws_attr in ["catalog_workspace", "edit_workspace", "mixed_workspace",
-                        "analysis_workspace", "patterns_analysis_workspace",
-                        "patterns_workspace", "calendar_workspace"]:
-            if hasattr(state, ws_attr) and getattr(state, ws_attr):
-                getattr(state, ws_attr).grid_remove()
+        for ws_attr in [
+            "catalog_workspace", "edit_workspace", "mixed_workspace",
+            "analysis_workspace", "patterns_analysis_workspace",
+            "patterns_workspace", "calendar_workspace"
+        ]:
+            ws = getattr(state, ws_attr, None)
+            if ws is not None:
+                try:
+                    if ws.winfo_exists():
+                        ws.grid_remove()
+                    else:
+                        setattr(state, ws_attr, None)
+                except Exception:
+                    setattr(state, ws_attr, None)
 
         if hasattr(state, "transient_workspace") and state.transient_workspace:
             state.transient_workspace.destroy()
@@ -241,8 +272,13 @@ class Totten(ctk.CTk):
             state.workspace = state.patterns_analysis_workspace
 
         elif target in ("search_catalog", "catalog"):
-            if hasattr(state, "catalog_workspace") and state.catalog_workspace:
-                state.catalog_workspace.destroy()
+            if getattr(state, "catalog_workspace", None) is not None:
+                try:
+                    if state.catalog_workspace.winfo_exists():
+                        state.catalog_workspace.destroy()
+                except Exception:
+                    pass
+                state.catalog_workspace = None
 
             try:
                 state.catalog_workspace = create_workspace(self, name=target, **kwargs)
