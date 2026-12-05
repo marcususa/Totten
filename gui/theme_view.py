@@ -1,13 +1,20 @@
 import customtkinter as ctk
-from .theme_data import get_active_theme_dict
+from .theme_data import (
+    get_active_theme_dict,
+    list_board_assets,
+    list_tile_assets,
+)
 
 WINDOW_BG = "#363636"
 SURFACE_BG = "#2b2b2b"
-NEUTRAL_RING = "#3f434a"
+NEUTRAL_RING = "#000000"
 BTN_BG = "#1e3a8a"
 BTN_HOVER = "#172554"
 TEXT_PRIMARY = "#ffffff"
 TEXT_SECONDARY = "#e5e7eb"
+
+SKIP_LIGHT_TILE_LABEL = "None (Theme)"
+NONE_OPTION_LABEL = "None"
 
 
 def set_tier(window, tier_var, selected_name):
@@ -21,7 +28,7 @@ def set_tier(window, tier_var, selected_name):
 
 
 def update_tier_buttons(tier_var, btn_dict):
-    """Styles the square tier buttons with neutral borders matching the theme editor."""
+    """Styles the square tier buttons with black borders matching the theme editor."""
     current = tier_var.get()
     for t_name, btn in btn_dict.items():
         if not btn or not btn.winfo_exists():
@@ -45,14 +52,28 @@ def update_tier_buttons(tier_var, btn_dict):
             print(f"[THEME VIEW] Error updating tier button '{t_name}': {e}")
 
 
+def _reconcile_zero_variable_categories(window):
+    """Moves a category card to the target column when zero of its variables remain in its current column."""
+    for group_name, variables in window.variable_groups.items():
+        if not variables:
+            continue
+        current_col = window.group_columns.get(group_name, 2)
+        other_col = 3 if current_col == 2 else 2
+        remaining = [v for v in variables if window.var_columns.get(v, current_col) == current_col]
+        if len(remaining) == 0 and any(window.var_columns.get(v) == other_col for v in variables):
+            window.group_columns[group_name] = other_col
+
+
 def populate_variable_lists(window):
-    """Re-renders grouped variable sections with lock/unlock toggles and swap controls."""
+    """Re-renders variable categories, moved variables, Board Background controls, and Apply Changes."""
     if not window or not window.winfo_exists():
         return
     if not getattr(window, "vars_container_col2", None) or not getattr(window, "vars_container_col3", None):
         return
     if not window.vars_container_col2.winfo_exists() or not window.vars_container_col3.winfo_exists():
         return
+
+    _reconcile_zero_variable_categories(window)
 
     for widget in window.vars_container_col2.winfo_children():
         widget.destroy()
@@ -61,7 +82,7 @@ def populate_variable_lists(window):
 
     for group_name, variables in window.variable_groups.items():
         g_col = window.group_columns[group_name]
-        is_locked = window.group_locked[group_name]
+        is_expanded = not window.group_locked[group_name]
         target_frame = window.vars_container_col2 if g_col == 2 else window.vars_container_col3
 
         group_frame = ctk.CTkFrame(
@@ -86,10 +107,10 @@ def populate_variable_lists(window):
         right_ctrls = ctk.CTkFrame(g_header, fg_color="transparent")
         right_ctrls.pack(side="right")
 
-        lock_text = "+" if is_locked else "X"
+        toggle_text = "-" if is_expanded else "+"
         ctk.CTkButton(
             right_ctrls,
-            text=lock_text,
+            text=toggle_text,
             width=26,
             height=26,
             font=("Arial", 11, "bold"),
@@ -99,24 +120,9 @@ def populate_variable_lists(window):
             border_width=1,
             border_color=NEUTRAL_RING,
             command=lambda g=group_name: window.toggle_group_lock(g),
-        ).pack(side="left", padx=(0, 2))
+        ).pack(side="left")
 
-        if is_locked:
-            arrow_text = "▶" if g_col == 2 else "◀"
-            ctk.CTkButton(
-                right_ctrls,
-                text=arrow_text,
-                width=26,
-                height=26,
-                font=("Arial", 11, "bold"),
-                fg_color=BTN_BG,
-                hover_color=BTN_HOVER,
-                text_color=TEXT_PRIMARY,
-                border_width=1,
-                border_color=NEUTRAL_RING,
-                command=lambda g=group_name: window.swap_group_column(g),
-            ).pack(side="left", padx=(2, 0))
-        else:
+        if is_expanded:
             for var in variables:
                 v_col = window.var_columns[var]
                 if v_col != g_col:
@@ -146,56 +152,58 @@ def populate_variable_lists(window):
                     command=lambda v=var: window.swap_variable_column(v),
                 ).pack(side="right", padx=(2, 0))
 
-        if not is_locked:
-            for var in variables:
-                if window.var_columns[var] != g_col:
-                    other_frame = (
-                        window.vars_container_col2
-                        if window.var_columns[var] == 2
-                        else window.vars_container_col3
-                    )
-                    ind_row = ctk.CTkFrame(
-                        other_frame,
-                        fg_color=SURFACE_BG,
-                        border_width=1,
-                        border_color=NEUTRAL_RING,
-                        corner_radius=4,
-                    )
-                    ind_row.pack(fill="x", pady=(2, 4), padx=1)
+        for var in variables:
+            v_col = window.var_columns[var]
+            if v_col != g_col:
+                other_frame = (
+                    window.vars_container_col2
+                    if v_col == 2
+                    else window.vars_container_col3
+                )
+                ind_row = ctk.CTkFrame(
+                    other_frame,
+                    fg_color=SURFACE_BG,
+                    border_width=1,
+                    border_color=NEUTRAL_RING,
+                    corner_radius=4,
+                )
+                ind_row.pack(fill="x", pady=(2, 4), padx=1)
 
-                    inner = ctk.CTkFrame(ind_row, fg_color="transparent")
-                    inner.pack(fill="x", padx=6, pady=4)
-                    ctk.CTkLabel(
-                        inner,
-                        text=f"{group_name}: {var}",
-                        font=("Arial", 9),
-                        text_color=TEXT_SECONDARY,
-                    ).pack(side="left", padx=(4, 0))
+                inner = ctk.CTkFrame(ind_row, fg_color="transparent")
+                inner.pack(fill="x", padx=6, pady=4)
+                ctk.CTkLabel(
+                    inner,
+                    text=f"{group_name}: {var}",
+                    font=("Arial", 9),
+                    text_color=TEXT_SECONDARY,
+                ).pack(side="left", padx=(4, 0))
 
-                    v_col = window.var_columns[var]
-                    var_arrow = "▶" if v_col == 2 else "◀"
-                    ctk.CTkButton(
-                        inner,
-                        text=var_arrow,
-                        width=26,
-                        height=26,
-                        font=("Arial", 11, "bold"),
-                        fg_color=BTN_BG,
-                        hover_color=BTN_HOVER,
-                        text_color=TEXT_PRIMARY,
-                        border_width=1,
-                        border_color=NEUTRAL_RING,
-                        command=lambda v=var: window.swap_variable_column(v),
-                    ).pack(side="right", padx=(2, 0))
+                var_arrow = "▶" if v_col == 2 else "◀"
+                ctk.CTkButton(
+                    inner,
+                    text=var_arrow,
+                    width=26,
+                    height=26,
+                    font=("Arial", 11, "bold"),
+                    fg_color=BTN_BG,
+                    hover_color=BTN_HOVER,
+                    text_color=TEXT_PRIMARY,
+                    border_width=1,
+                    border_color=NEUTRAL_RING,
+                    command=lambda v=var: window.swap_variable_column(v),
+                ).pack(side="right", padx=(2, 0))
 
-    # Inject Board Background controls right under "Status" in Column 1 variable column
     board_container_frame = ctk.CTkFrame(
-        window.vars_container_col2, fg_color="transparent", corner_radius=0
+        window.vars_container_col2,
+        fg_color=SURFACE_BG,
+        border_width=1,
+        border_color=NEUTRAL_RING,
+        corner_radius=6,
     )
     board_container_frame.pack(fill="x", pady=(4, 6), padx=1)
 
     board_row_frame = ctk.CTkFrame(board_container_frame, fg_color="transparent")
-    board_row_frame.pack(fill="x", padx=6, pady=4)
+    board_row_frame.pack(fill="x", padx=6, pady=(4, 2))
     ctk.CTkLabel(
         board_row_frame,
         text="Board Background",
@@ -234,23 +242,95 @@ def populate_variable_lists(window):
         command=window.remove_board_background,
     ).pack(side="left", padx=(2, 0))
 
-    # Inject Apply Changes button at the bottom of Column 2 variable column
-    apply_btn_frame = ctk.CTkFrame(window.vars_container_col3, fg_color="transparent")
-    apply_btn_frame.pack(anchor="w", pady=(8, 0), padx=1)
+    board_choices = [NONE_OPTION_LABEL, *list_board_assets()]
+    tile_choices = list_tile_assets()
+    dark_tile_choices = [NONE_OPTION_LABEL, *tile_choices]
+    light_tile_choices = [SKIP_LIGHT_TILE_LABEL, *tile_choices]
 
-    ctk.CTkButton(
+    active_board_val = getattr(window, "selected_board_asset_var", None)
+    if active_board_val is None:
+        window.selected_board_asset_var = ctk.StringVar(value=NONE_OPTION_LABEL)
+    current_board = window.selected_board_asset_var.get()
+    if current_board not in board_choices:
+        window.selected_board_asset_var.set(NONE_OPTION_LABEL)
+
+    if getattr(window, "selected_dark_tile_var", None) is None:
+        window.selected_dark_tile_var = ctk.StringVar(value=NONE_OPTION_LABEL)
+    if window.selected_dark_tile_var.get() not in dark_tile_choices:
+        window.selected_dark_tile_var.set(NONE_OPTION_LABEL)
+
+    if getattr(window, "selected_light_tile_var", None) is None:
+        window.selected_light_tile_var = ctk.StringVar(value=SKIP_LIGHT_TILE_LABEL)
+    if window.selected_light_tile_var.get() not in light_tile_choices:
+        window.selected_light_tile_var.set(SKIP_LIGHT_TILE_LABEL)
+
+    selectors_frame = ctk.CTkFrame(board_container_frame, fg_color="transparent")
+    selectors_frame.pack(fill="x", padx=6, pady=(2, 6))
+    selectors_frame.grid_columnconfigure(1, weight=1)
+
+    def _add_picker_row(row_idx, label_text, variable, values, on_select):
+        ctk.CTkLabel(
+            selectors_frame,
+            text=label_text,
+            font=("Arial", 10),
+            text_color=TEXT_SECONDARY,
+        ).grid(row=row_idx, column=0, sticky="w", padx=(2, 6), pady=2)
+
+        menu = ctk.CTkOptionMenu(
+            selectors_frame,
+            values=values,
+            variable=variable,
+            font=("Arial", 10),
+            height=24,
+            fg_color=WINDOW_BG,
+            button_color=BTN_BG,
+            button_hover_color=BTN_HOVER,
+            dropdown_fg_color=SURFACE_BG,
+            dropdown_hover_color=BTN_HOVER,
+            text_color=TEXT_PRIMARY,
+            command=on_select,
+        )
+        menu.grid(row=row_idx, column=1, sticky="ew", pady=2)
+
+    _add_picker_row(
+        0,
+        "Board:",
+        window.selected_board_asset_var,
+        board_choices,
+        window.on_board_asset_selected,
+    )
+    _add_picker_row(
+        1,
+        "Dark Tile:",
+        window.selected_dark_tile_var,
+        dark_tile_choices,
+        window.on_tile_selection_changed,
+    )
+    _add_picker_row(
+        2,
+        "Light Tile:",
+        window.selected_light_tile_var,
+        light_tile_choices,
+        window.on_tile_selection_changed,
+    )
+
+    apply_btn_frame = ctk.CTkFrame(window.vars_container_col3, fg_color="transparent")
+    apply_btn_frame.pack(anchor="w", pady=(6, 0), padx=1)
+
+    window.apply_changes_btn = ctk.CTkButton(
         apply_btn_frame,
         text="Apply Changes",
         font=("Arial", 11, "bold"),
-        height=26,
-        width=110,
+        height=28,
+        width=120,
         fg_color=BTN_BG,
         hover_color=BTN_HOVER,
         text_color=TEXT_PRIMARY,
         border_width=1,
         border_color=NEUTRAL_RING,
         command=window.apply_mixed_theme,
-    ).pack(anchor="w")
+    )
+    window.apply_changes_btn.pack(anchor="w")
 
 
 def refresh_theme_view(window):
@@ -258,8 +338,12 @@ def refresh_theme_view(window):
     if not window or not window.winfo_exists():
         return
     get_active_theme_dict()
+    if hasattr(window, "sync_asset_selectors_from_state"):
+        window.sync_asset_selectors_from_state()
     if hasattr(window, "board_tier_var") and hasattr(window, "board_tier_btns"):
         update_tier_buttons(window.board_tier_var, window.board_tier_btns)
     if hasattr(window, "ui_tier_var") and hasattr(window, "ui_tier_btns"):
         update_tier_buttons(window.ui_tier_var, window.ui_tier_btns)
     populate_variable_lists(window)
+    if hasattr(window, "fit_window_to_content"):
+        window.fit_window_to_content(center=False)

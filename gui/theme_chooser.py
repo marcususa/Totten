@@ -10,6 +10,8 @@ from .theme_data import (
     apply_and_save_theme,
     handle_board_background_upload,
     handle_remove_board_background,
+    select_existing_board_asset,
+    select_existing_square_tiles,
 )
 from . import theme_view
 import gui.app_state as state
@@ -18,7 +20,7 @@ AVAILABLE_THEMES = load_all_themes()
 
 WINDOW_BG = "#363636"
 SURFACE_BG = "#2b2b2b"
-NEUTRAL_RING = "#3f434a"
+NEUTRAL_RING = "#000000"
 BTN_BG = "#1e3a8a"
 BTN_HOVER = "#172554"
 TEXT_PRIMARY = "#ffffff"
@@ -63,7 +65,6 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         current_themes_list = user_data.get("current_themes") if isinstance(user_data.get("current_themes"), list) else []
         latest_theme = current_themes_list[0] if (current_themes_list and isinstance(current_themes_list[0], dict)) else {}
 
-        # Read Color 1 and Color 2 independently from mixer_state / latest_theme before last_active_*
         saved_hue1 = (
             mixer_state.get("color1_hue")
             or latest_theme.get("color1_hue")
@@ -104,13 +105,13 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         self.group_locked = {g: True for g in self.variable_groups}
         for g, locked in saved_group_locks.items():
             if g in self.group_locked:
-                self.group_locked[g] = locked
+                self.group_locked[g] = bool(locked)
 
         self.var_columns = {}
         for group_name, variables in self.variable_groups.items():
             g_col = self.group_columns[group_name]
             for var in variables:
-                if not self.group_locked[group_name] and var in saved_var_cols:
+                if var in saved_var_cols and saved_var_cols[var] in (2, 3):
                     self.var_columns[var] = saved_var_cols[var]
                 else:
                     self.var_columns[var] = g_col
@@ -121,6 +122,11 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         self.ui_tier_var = ctk.StringVar(
             value=saved_tier2 if saved_tier2 in ["Light", "Medium", "Dark"] else "Dark"
         )
+
+        self.selected_board_asset_var = ctk.StringVar(value=theme_view.NONE_OPTION_LABEL)
+        self.selected_dark_tile_var = ctk.StringVar(value=theme_view.NONE_OPTION_LABEL)
+        self.selected_light_tile_var = ctk.StringVar(value=theme_view.SKIP_LIGHT_TILE_LABEL)
+        self.sync_asset_selectors_from_state()
 
         # Main Layout Container
         main_frame = ctk.CTkFrame(self, fg_color=WINDOW_BG, corner_radius=0)
@@ -352,26 +358,90 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         self.vars_container_col3.grid_columnconfigure(0, weight=1)
 
         theme_view.populate_variable_lists(self)
+        self.fit_window_to_content(center=True)
 
+    def sync_asset_selectors_from_state(self):
+        """Syncs Board, Dark Tile, and Light Tile pull-down values from saved state."""
+        user_data = load_user_data()
+        b_state = user_data.get("board_background_state") if isinstance(user_data.get("board_background_state"), dict) else {}
+        t_state = user_data.get("square_tile_state") if isinstance(user_data.get("square_tile_state"), dict) else {}
+        active_theme = user_data.get("active_theme") if isinstance(user_data.get("active_theme"), dict) else {}
+
+        dark_tile = t_state.get("active_dark_tile")
+        if not dark_tile and isinstance(active_theme.get("dark_square_image"), str):
+            dark_tile = Path(active_theme["dark_square_image"]).name
+
+        light_tile = t_state.get("active_light_tile")
+        if not light_tile and isinstance(active_theme.get("light_square_image"), str):
+            light_tile = Path(active_theme["light_square_image"]).name
+
+        board_file = None
+        if not bool(user_data.get("board_bg_disabled", False)) and not dark_tile and not light_tile:
+            board_file = b_state.get("active_board_file") or b_state.get("resolved_board_file")
+            if not board_file and isinstance(user_data.get("board_bg_image"), str):
+                board_file = Path(user_data["board_bg_image"]).name
+            if not board_file and isinstance(active_theme.get("board_bg_image"), str):
+                board_file = Path(active_theme["board_bg_image"]).name
+
+        self.selected_board_asset_var.set(board_file or theme_view.NONE_OPTION_LABEL)
+        self.selected_dark_tile_var.set(dark_tile or theme_view.NONE_OPTION_LABEL)
+        self.selected_light_tile_var.set(light_tile or theme_view.SKIP_LIGHT_TILE_LABEL)
+
+    def on_board_asset_selected(self, selected_name: str):
+        chosen = None if (not selected_name or selected_name == theme_view.NONE_OPTION_LABEL) else selected_name
+        select_existing_board_asset(chosen)
+        self.sync_asset_selectors_from_state()
+        self._refresh_parent()
+
+    def on_tile_selection_changed(self, _selected_value: str):
+        raw_dark = self.selected_dark_tile_var.get()
+        raw_light = self.selected_light_tile_var.get()
+
+        dark_tile = None if (not raw_dark or raw_dark == theme_view.NONE_OPTION_LABEL) else raw_dark
+        # Skipping light square tile keeps it None so the active theme's light_square color is used
+        light_tile = (
+            None
+            if (not raw_light or raw_light in (theme_view.SKIP_LIGHT_TILE_LABEL, theme_view.NONE_OPTION_LABEL))
+            else raw_light
+        )
+
+        select_existing_square_tiles(dark_tile, light_tile)
+        self.sync_asset_selectors_from_state()
+        self._refresh_parent()
+
+    def fit_window_to_content(self, center=False):
+        """Sizes the window to show all variables, Board Background controls, and Apply Changes."""
+        if not self.winfo_exists():
+            return
         self.update_idletasks()
-        window_width = self.winfo_reqwidth() + 40
-        window_height = self.winfo_reqheight() + 40
         screen_width = self.winfo_screenwidth()
         screen_height = self.winfo_screenheight()
-        x_cordinate = int((screen_width / 2) - (window_width / 2))
-        y_cordinate = int((screen_height / 2) - (window_height / 2))
-        self.geometry(f"{window_width}x{window_height}+{x_cordinate}+{y_cordinate}")
+
+        req_width = self.winfo_reqwidth() + 40
+        req_height = self.winfo_reqheight() + 40
+
+        window_width = min(req_width, screen_width - 40)
+        window_height = min(req_height, screen_height - 60)
+
         self.minsize(window_width, window_height)
+        if center:
+            x_coord = max(0, int((screen_width / 2) - (window_width / 2)))
+            y_coord = max(0, int((screen_height / 2) - (window_height / 2)))
+            self.geometry(f"{window_width}x{window_height}+{x_coord}+{y_coord}")
+        else:
+            x_coord = max(0, min(self.winfo_x(), screen_width - window_width))
+            y_coord = max(0, min(self.winfo_y(), screen_height - window_height))
+            self.geometry(f"{window_width}x{window_height}+{x_coord}+{y_coord}")
 
     def _on_color1_changed(self, selected_hue):
         if selected_hue:
             self.board_combo_var.set(selected_hue)
-        self.save_mixer_state()
+            self.save_mixer_state()
 
     def _on_color2_changed(self, selected_hue):
         if selected_hue:
             self.ui_combo_var.set(selected_hue)
-        self.save_mixer_state()
+            self.save_mixer_state()
 
     def _refresh_parent(self):
         reload_global_theme()
@@ -405,10 +475,12 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                 self.attributes("-topmost", True)
         if file_path:
             handle_board_background_upload(file_path)
+            self.sync_asset_selectors_from_state()
             self._refresh_parent()
 
     def remove_board_background(self):
         handle_remove_board_background()
+        self.sync_asset_selectors_from_state()
         self._refresh_parent()
 
     def save_mixer_state(self):
@@ -453,27 +525,29 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             print(f"[THEME] Error saving mixer state: {e}")
 
     def toggle_group_lock(self, group_name):
+        """Expands/collapses a group's variable rows without resetting individual variable columns."""
         self.group_locked[group_name] = not self.group_locked[group_name]
-        if self.group_locked[group_name]:
-            g_col = self.group_columns[group_name]
-            for var in self.variable_groups[group_name]:
-                self.var_columns[var] = g_col
         theme_view.populate_variable_lists(self)
+        self.fit_window_to_content(center=False)
         self.save_mixer_state()
 
     def swap_group_column(self, group_name):
+        """Moves an entire collapsed group between Column 2 and Column 3 on explicit user click."""
         current_col = self.group_columns[group_name]
         new_col = 3 if current_col == 2 else 2
         self.group_columns[group_name] = new_col
         for var in self.variable_groups[group_name]:
             self.var_columns[var] = new_col
         theme_view.populate_variable_lists(self)
+        self.fit_window_to_content(center=False)
         self.save_mixer_state()
 
     def swap_variable_column(self, var_name):
+        """Moves a single variable between Column 2 and Column 3 on explicit user click."""
         current_col = self.var_columns[var_name]
         self.var_columns[var_name] = 3 if current_col == 2 else 2
         theme_view.populate_variable_lists(self)
+        self.fit_window_to_content(center=False)
         self.save_mixer_state()
 
     def _apply_board_default_for_hue_tier(self, hue: str, tier: str):
@@ -574,6 +648,7 @@ class ThemeChooserWindow(ctk.CTkToplevel):
             save_user_data(user_data, replace=True)
             self._apply_board_default_for_hue_tier(hue, tier)
             reload_global_theme()
+            self.sync_asset_selectors_from_state()
 
             self.board_combo_var.set(hue)
             self.ui_combo_var.set(hue)
@@ -638,8 +713,9 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                 "var_columns": dict(self.var_columns),
             }
             save_user_data(user_data, replace=True)
-            self._apply_board_default_for_hue_tier(color1_hue, c1_tier)
+            # Keep active board/tiles intact when mixing colors unless explicitly changed
             reload_global_theme()
+            self.sync_asset_selectors_from_state()
 
             self.board_combo_var.set(color1_hue)
             self.ui_combo_var.set(color2_hue)
