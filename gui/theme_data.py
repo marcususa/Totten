@@ -3,6 +3,7 @@ import os
 import shutil
 from pathlib import Path
 import core.constants as const
+from .theme_defaults import resolve_user_default_assets, USER_DEFAULTS_PATH
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 GUI_DIR = Path(__file__).resolve().parent
@@ -13,6 +14,30 @@ BOARD_SQUARE_KEYS = ("dark_square", "light_square", "highlight_square")
 BG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
 BOARD_BG_DISABLED_KEY = "board_bg_disabled"
 
+def _sync_user_defaults_file(board_bg=None, dark_tile=None, light_tile=None, disabled=False):
+    """Writes explicit user board/tile assignments or explicit removal flag to user_defaults.json."""
+    existing = _load_json_dict(USER_DEFAULTS_PATH)
+    existing["board_bg_disabled"] = bool(disabled)
+    if disabled:
+        existing["board_bg_image"] = None
+        existing["dark_square_image"] = None
+        existing["light_square_image"] = None
+    elif dark_tile or light_tile:
+        existing["board_bg_image"] = None
+        existing["dark_square_image"] = f"assets/tiles/{dark_tile}" if dark_tile else None
+        existing["light_square_image"] = f"assets/tiles/{light_tile}" if light_tile else None
+    elif board_bg:
+        existing["board_bg_image"] = board_bg if "/" in board_bg else f"assets/boards/{board_bg}"
+        existing["dark_square_image"] = None
+        existing["light_square_image"] = None
+
+    try:
+        with open(USER_DEFAULTS_PATH, "w", encoding="utf-8") as f:
+            json.dump(existing, f, indent=4)
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception as e:
+        print(f"[THEME] Error saving {USER_DEFAULTS_PATH.name}: {e}")
 
 def _load_json_dict(json_path):
     """Safely loads a JSON object from disk, returning {} if missing or invalid."""
@@ -264,7 +289,7 @@ def get_active_theme_dict():
 
 
 def reload_global_theme():
-    """Updates core.constants.THEME in-place with the current active theme and board assets."""
+    """Updates core.constants.THEME in-place with active theme and user_defaults.json assets."""
     active_dict = get_active_theme_dict()
     user_data = load_user_data()
     if not isinstance(const.THEME, dict):
@@ -275,32 +300,23 @@ def reload_global_theme():
         const.THEME.update(const.DEFAULT_THEME)
         const.THEME.update(active_dict)
 
-    bg_disabled = bool(
-        user_data.get(BOARD_BG_DISABLED_KEY, active_dict.get(BOARD_BG_DISABLED_KEY, False))
-    )
-    const.THEME[BOARD_BG_DISABLED_KEY] = bg_disabled
+    hue = user_data.get("last_active_hue") or "Yellow"
+    tier = user_data.get("last_active_tier") or "Dark"
+    assets = resolve_user_default_assets(hue, tier)
 
-    t_state = user_data.get("square_tile_state", {})
-    dark_tile = t_state.get("active_dark_tile") if isinstance(t_state, dict) else None
-    light_tile = t_state.get("active_light_tile") if isinstance(t_state, dict) else None
+    const.THEME[BOARD_BG_DISABLED_KEY] = assets["board_bg_disabled"]
 
-    if dark_tile:
-        const.THEME["dark_square_image"] = f"assets/tiles/{dark_tile}"
+    if assets["dark_square_image"]:
+        const.THEME["dark_square_image"] = assets["dark_square_image"]
     else:
         const.THEME.pop("dark_square_image", None)
 
-    if light_tile:
-        const.THEME["light_square_image"] = f"assets/tiles/{light_tile}"
+    if assets["light_square_image"]:
+        const.THEME["light_square_image"] = assets["light_square_image"]
     else:
         const.THEME.pop("light_square_image", None)
 
-    if bg_disabled or dark_tile or light_tile:
-        const.THEME["board_bg_image"] = None
-    else:
-        const.THEME["board_bg_image"] = (
-            user_data.get("board_bg_image")
-            or active_dict.get("board_bg_image")
-        )
+    const.THEME["board_bg_image"] = assets["board_bg_image"]
 
 
 def apply_and_save_theme(theme_dict, entry_metadata=None):

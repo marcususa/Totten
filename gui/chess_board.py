@@ -43,25 +43,32 @@ def load_piece_image(filename, size=64):
 
 
 def _load_persisted_square_tiles() -> tuple[Path | None, Path | None]:
-    """Resolve active dark and light square tile image paths from the single assets/tiles folder."""
+    """Resolve active dark and light square tile image paths from user_defaults.json priority."""
     dark_name: str | None = None
     light_name: str | None = None
 
     try:
+        from gui.theme_defaults import resolve_user_default_assets
         from gui.theme_data import load_user_data
+
         user_data = load_user_data()
-        t_state = user_data.get("square_tile_state", {})
-        if isinstance(t_state, dict):
-            dark_name = t_state.get("active_dark_tile")
-            light_name = t_state.get("active_light_tile")
+        hue = user_data.get("last_active_hue") or "Yellow"
+        tier = user_data.get("last_active_tier") or "Dark"
+        assets = resolve_user_default_assets(hue, tier)
+
+        if assets.get("dark_square_image"):
+            dark_name = Path(assets["dark_square_image"]).name
+        if assets.get("light_square_image"):
+            light_name = Path(assets["light_square_image"]).name
     except Exception:
         for candidate_json in (ROOT_DIR / "user_data.json", ROOT_DIR / "data" / "user_data.json"):
             if candidate_json.exists():
                 try:
                     data = json.loads(candidate_json.read_text(encoding="utf-8"))
                     t_state = data.get("square_tile_state", {})
-                    dark_name = t_state.get("active_dark_tile")
-                    light_name = t_state.get("active_light_tile")
+                    if isinstance(t_state, dict):
+                        dark_name = t_state.get("active_dark_tile")
+                        light_name = t_state.get("active_light_tile")
                     break
                 except Exception:
                     pass
@@ -550,7 +557,7 @@ class ChessBoardWidget(ctk.CTkFrame):
             p = Path(cfg_light_tile) if Path(cfg_light_tile).is_absolute() else (ROOT_DIR / cfg_light_tile)
             if p.exists():
                 light_tile_path = p
-                
+
         dark_tile_tk = self._get_square_tile_tk(dark_tile_path)
         light_tile_tk = self._get_square_tile_tk(light_tile_path)
         has_square_tiles = (dark_tile_tk is not None) or (light_tile_tk is not None)

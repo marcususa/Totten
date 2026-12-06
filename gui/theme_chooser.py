@@ -1,7 +1,10 @@
 from pathlib import Path
 import customtkinter as ctk
 
-from .theme_defaults import resolve_board_default
+from .theme_defaults import (
+    resolve_user_default_assets,
+    resolve_board_default,
+)
 from .theme_data import (
     load_all_themes,
     load_user_data,
@@ -358,27 +361,15 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         self.fit_window_to_content(center=True)
 
     def sync_asset_selectors_from_state(self):
-        """Syncs Board, Dark Tile, and Light Tile pull-down values from saved state."""
+        """Syncs Board, Dark Tile, and Light Tile pull-down values from resolved state."""
         user_data = load_user_data()
-        b_state = user_data.get("board_background_state") if isinstance(user_data.get("board_background_state"), dict) else {}
-        t_state = user_data.get("square_tile_state") if isinstance(user_data.get("square_tile_state"), dict) else {}
-        active_theme = user_data.get("active_theme") if isinstance(user_data.get("active_theme"), dict) else {}
+        hue = user_data.get("last_active_hue") or "Yellow"
+        tier = user_data.get("last_active_tier") or "Dark"
+        assets = resolve_user_default_assets(hue, tier)
 
-        dark_tile = t_state.get("active_dark_tile")
-        if not dark_tile and isinstance(active_theme.get("dark_square_image"), str):
-            dark_tile = Path(active_theme["dark_square_image"]).name
-
-        light_tile = t_state.get("active_light_tile")
-        if not light_tile and isinstance(active_theme.get("light_square_image"), str):
-            light_tile = Path(active_theme["light_square_image"]).name
-
-        board_file = None
-        if not bool(user_data.get("board_bg_disabled", False)) and not dark_tile and not light_tile:
-            board_file = b_state.get("active_board_file") or b_state.get("resolved_board_file")
-            if not board_file and isinstance(user_data.get("board_bg_image"), str):
-                board_file = Path(user_data["board_bg_image"]).name
-            if not board_file and isinstance(active_theme.get("board_bg_image"), str):
-                board_file = Path(active_theme["board_bg_image"]).name
+        dark_tile = Path(assets["dark_square_image"]).name if assets.get("dark_square_image") else None
+        light_tile = Path(assets["light_square_image"]).name if assets.get("light_square_image") else None
+        board_file = Path(assets["board_bg_image"]).name if assets.get("board_bg_image") else None
 
         self.selected_board_asset_var.set(board_file or theme_view.NONE_OPTION_LABEL)
         self.selected_dark_tile_var.set(dark_tile or theme_view.NONE_OPTION_LABEL)
@@ -514,7 +505,7 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                     top_entry["group_locks"] = dict(self.group_locked)
                     top_entry["var_columns"] = dict(self.var_columns)
                 current_themes = [top_entry, *current_themes[1:]]
-                user_data["current_themes"] = current_themes
+            user_data["current_themes"] = current_themes
 
             save_user_data(user_data)
         except Exception as e:
@@ -679,6 +670,7 @@ class ThemeChooserWindow(ctk.CTkToplevel):
 
             save_user_data(user_data, replace=True)
             self._apply_board_default_for_hue_tier(hue, tier)
+
             reload_global_theme()
             self.sync_asset_selectors_from_state()
 
