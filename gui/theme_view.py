@@ -65,7 +65,7 @@ def _reconcile_zero_variable_categories(window):
 
 
 def populate_variable_lists(window):
-    """Re-renders variable categories, moved variables, Board Background controls, and Apply Changes."""
+    """Re-renders variable categories, moved variables, Apply Changes (col 2), and Board Background (col 3)."""
     if not window or not window.winfo_exists():
         return
     if not getattr(window, "vars_container_col2", None) or not getattr(window, "vars_container_col3", None):
@@ -193,8 +193,28 @@ def populate_variable_lists(window):
                     command=lambda v=var: window.swap_variable_column(v),
                 ).pack(side="right", padx=(2, 0))
 
+    # Column 2 bottom action: Apply Changes
+    apply_btn_frame = ctk.CTkFrame(window.vars_container_col2, fg_color="transparent")
+    apply_btn_frame.pack(anchor="w", pady=(6, 0), padx=1)
+
+    window.apply_changes_btn = ctk.CTkButton(
+        apply_btn_frame,
+        text="Apply Changes",
+        font=("Arial", 11, "bold"),
+        height=28,
+        width=120,
+        fg_color=BTN_BG,
+        hover_color=BTN_HOVER,
+        text_color=TEXT_PRIMARY,
+        border_width=1,
+        border_color=NEUTRAL_RING,
+        command=window.apply_mixed_theme,
+    )
+    window.apply_changes_btn.pack(anchor="w")
+
+    # Column 3 bottom section: Board Background controls (moved from Column 2)
     board_container_frame = ctk.CTkFrame(
-        window.vars_container_col2,
+        window.vars_container_col3,
         fg_color=SURFACE_BG,
         border_width=1,
         border_color=NEUTRAL_RING,
@@ -313,24 +333,6 @@ def populate_variable_lists(window):
         light_tile_choices,
         window.on_tile_selection_changed,
     )
-
-    apply_btn_frame = ctk.CTkFrame(window.vars_container_col3, fg_color="transparent")
-    apply_btn_frame.pack(anchor="w", pady=(6, 0), padx=1)
-
-    window.apply_changes_btn = ctk.CTkButton(
-        apply_btn_frame,
-        text="Apply Changes",
-        font=("Arial", 11, "bold"),
-        height=28,
-        width=120,
-        fg_color=BTN_BG,
-        hover_color=BTN_HOVER,
-        text_color=TEXT_PRIMARY,
-        border_width=1,
-        border_color=NEUTRAL_RING,
-        command=window.apply_mixed_theme,
-    )
-    window.apply_changes_btn.pack(anchor="w")
 
 
 def refresh_theme_view(window):

@@ -14,11 +14,12 @@ BOARD_SQUARE_KEYS = ("dark_square", "light_square", "highlight_square")
 BG_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
 BOARD_BG_DISABLED_KEY = "board_bg_disabled"
 
+
 def _sync_user_defaults_file(board_bg=None, dark_tile=None, light_tile=None, disabled=False):
     """Writes explicit user board/tile assignments or explicit removal flag to user_defaults.json."""
     existing = _load_json_dict(USER_DEFAULTS_PATH)
     existing["board_bg_disabled"] = bool(disabled)
-    if disabled:
+    if disabled and not (dark_tile or light_tile):
         existing["board_bg_image"] = None
         existing["dark_square_image"] = None
         existing["light_square_image"] = None
@@ -30,14 +31,19 @@ def _sync_user_defaults_file(board_bg=None, dark_tile=None, light_tile=None, dis
         existing["board_bg_image"] = board_bg if "/" in board_bg else f"assets/boards/{board_bg}"
         existing["dark_square_image"] = None
         existing["light_square_image"] = None
+    else:
+        existing["board_bg_image"] = None
+        existing["dark_square_image"] = None
+        existing["light_square_image"] = None
 
     try:
         with open(USER_DEFAULTS_PATH, "w", encoding="utf-8") as f:
             json.dump(existing, f, indent=4)
-            f.flush()
-            os.fsync(f.fileno())
+        f.flush()
+        os.fsync(f.fileno())
     except Exception as e:
         print(f"[THEME] Error saving {USER_DEFAULTS_PATH.name}: {e}")
+
 
 def _load_json_dict(json_path):
     """Safely loads a JSON object from disk, returning {} if missing or invalid."""
@@ -45,8 +51,8 @@ def _load_json_dict(json_path):
         try:
             with open(json_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                if isinstance(data, dict):
-                    return data
+            if isinstance(data, dict):
+                return data
         except Exception as e:
             print(f"[THEME] Error reading {json_path.name}: {e}")
     return {}
@@ -183,11 +189,11 @@ def load_all_themes():
         try:
             with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
                 u_data = json.load(f)
-                if isinstance(u_data, dict):
-                    custom_dict = u_data.get("custom_themes", {})
-                    if isinstance(custom_dict, dict) and custom_dict:
-                        for hue_key, hue_val in custom_dict.items():
-                            themes[hue_key] = hue_val
+            if isinstance(u_data, dict):
+                custom_dict = u_data.get("custom_themes", {})
+                if isinstance(custom_dict, dict) and custom_dict:
+                    for hue_key, hue_val in custom_dict.items():
+                        themes[hue_key] = hue_val
         except Exception as e:
             print(f"[THEME] Error loading custom themes from {USER_THEMES_FILE}: {e}")
 
@@ -200,8 +206,8 @@ def load_user_data():
         try:
             with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                if isinstance(data, dict):
-                    return data
+            if isinstance(data, dict):
+                return data
         except Exception:
             pass
     return {}
@@ -224,8 +230,8 @@ def save_user_data(data, replace=False):
     try:
         with open(USER_THEMES_FILE, "w", encoding="utf-8") as f:
             json.dump(data_to_save, f, indent=4)
-            f.flush()
-            os.fsync(f.fileno())
+        f.flush()
+        os.fsync(f.fileno())
     except Exception as e:
         print(f"[THEME] Error saving user data: {e}")
 
@@ -357,7 +363,7 @@ def select_existing_board_asset(file_name: str | None):
 
 
 def select_existing_square_tiles(dark_tile_name: str | None, light_tile_name: str | None):
-    """Applies a dark square tile and an optional light square tile (None uses theme hex)."""
+    """Applies a dark square tile and/or an optional light square tile (None uses theme hex)."""
     try:
         user_data = load_user_data()
         t_state = dict(user_data.get("square_tile_state") or {})
@@ -399,6 +405,12 @@ def select_existing_square_tiles(dark_tile_name: str | None, light_tile_name: st
                     t_dict.pop("light_square_image", None)
 
         save_user_data(user_data, replace=True)
+        _sync_user_defaults_file(
+            board_bg=None,
+            dark_tile=clean_dark,
+            light_tile=clean_light,
+            disabled=has_any_tile,
+        )
         reload_global_theme()
     except Exception as e:
         print(f"[THEME] Error setting square tiles: {e}")
@@ -450,6 +462,12 @@ def handle_board_background_upload(file_path):
                 t_dict.pop("light_square_image", None)
 
         save_user_data(user_data, replace=True)
+        _sync_user_defaults_file(
+            board_bg=rel_board_path,
+            dark_tile=None,
+            light_tile=None,
+            disabled=False,
+        )
         reload_global_theme()
         if isinstance(const.THEME, dict):
             const.THEME.pop("dark_square_image", None)
@@ -469,17 +487,17 @@ def handle_remove_board_background(clear_tiles=True):
         user_data["board_bg_image"] = None
         user_data[BOARD_BG_DISABLED_KEY] = True
 
+        t_state = dict(user_data.get("square_tile_state", {}))
         if clear_tiles:
-            t_state = dict(user_data.get("square_tile_state", {}))
             t_state["active_dark_tile"] = None
             t_state["active_light_tile"] = None
-            user_data["square_tile_state"] = t_state
+        user_data["square_tile_state"] = t_state
 
-            b_state = dict(user_data.get("board_background_state", {}))
-            b_state.pop("active_board_file", None)
-            b_state.pop("resolved_board_file", None)
-            b_state["disabled"] = True
-            user_data["board_background_state"] = b_state
+        b_state = dict(user_data.get("board_background_state", {}))
+        b_state.pop("active_board_file", None)
+        b_state.pop("resolved_board_file", None)
+        b_state["disabled"] = True
+        user_data["board_background_state"] = b_state
 
         for theme_key in ("active_theme", "custom_mixed_theme"):
             t_dict = user_data.get(theme_key)
@@ -493,6 +511,12 @@ def handle_remove_board_background(clear_tiles=True):
                     t_dict[key] = val
 
         save_user_data(user_data, replace=True)
+        _sync_user_defaults_file(
+            board_bg=None,
+            dark_tile=None if clear_tiles else t_state.get("active_dark_tile"),
+            light_tile=None if clear_tiles else t_state.get("active_light_tile"),
+            disabled=True,
+        )
         reload_global_theme()
 
         if isinstance(const.THEME, dict):

@@ -6,6 +6,7 @@ GUI_DIR = Path(__file__).resolve().parent
 ROOT_DIR = GUI_DIR.parent
 
 USER_DEFAULTS_PATH = ROOT_DIR / "user_defaults.json"
+BOARD_THEMES_PATH = ROOT_DIR / "board_themes.json"
 BOARD_DEFAULTS_PATH = ROOT_DIR / "board_defaults.json"
 USER_THEMES_PATH = ROOT_DIR / "user_themes.json"
 FALLBACK_WOOD_BOARD = "assets/boards/wood.png"
@@ -55,17 +56,28 @@ def _clean_asset_path(val, default_folder: str) -> str | None:
     return cleaned if (ROOT_DIR / cleaned).exists() else None
 
 
+def _resolve_preset_board_entry(hue: str | None, tier: str | None) -> dict:
+    """Checks board_themes.json first, then board_defaults.json, for (hue, tier)."""
+    if not hue:
+        return {}
+    for source_path in (BOARD_THEMES_PATH, BOARD_DEFAULTS_PATH):
+        source_data = _load_json_dict(source_path)
+        entry = _find_tier_entry(source_data, hue, tier or "")
+        if isinstance(entry, dict) and any(entry.get(k) for k in DEFAULT_SLOT_KEYS):
+            return entry
+    return {}
+
+
 def resolve_user_default_assets(hue: str | None = None, tier: str | None = None) -> dict:
     """
     Resolves board/tile assignments with priority:
-      1. user_defaults.json (global assignments first, then hue/tier specific)
-      2. user_themes.json (active states)
-      3. board_defaults.json (hue/tier defaults)
-      4. assets/boards/wood.png fallback (unless board_bg_disabled is explicitly True)
+    1. user_defaults.json (global assignments first, then hue/tier specific)
+    2. user_themes.json (active states)
+    3. board_themes.json, then board_defaults.json (hue/tier assignments)
+    4. assets/boards/wood.png fallback (unless board_bg_disabled is explicitly True)
     """
     user_defaults = _load_json_dict(USER_DEFAULTS_PATH)
     user_themes = _load_json_dict(USER_THEMES_PATH)
-    board_defaults = _load_json_dict(BOARD_DEFAULTS_PATH)
 
     # Check if user explicitly removed the background
     bg_disabled = bool(
@@ -117,9 +129,9 @@ def resolve_user_default_assets(hue: str | None = None, tier: str | None = None)
             "assets/boards",
         )
 
-    # 3. Fallback to board_defaults.json for (hue, tier)
+    # 3. Fallback to board_themes.json, then board_defaults.json for (hue, tier)
     if not (dark_tile or light_tile or board_bg) and hue:
-        base_entry = _find_tier_entry(board_defaults, hue, tier or "")
+        base_entry = _resolve_preset_board_entry(hue, tier)
         dark_tile = _clean_asset_path(base_entry.get("dark_square_image"), "assets/tiles")
         light_tile = _clean_asset_path(base_entry.get("light_square_image"), "assets/tiles")
         board_bg = _clean_asset_path(base_entry.get("board_bg_image"), "assets/boards")
@@ -138,6 +150,13 @@ def resolve_user_default_assets(hue: str | None = None, tier: str | None = None)
 
 
 def resolve_board_default(hue: str, tier: str) -> dict:
-    """Backward-compatible wrapper returning the 3 asset slot keys."""
+    """Returns preset board/tile assignments for (hue, tier), or resolved fallback slots."""
+    preset = _resolve_preset_board_entry(hue, tier)
+    if preset:
+        return {
+            "board_bg_image": _clean_asset_path(preset.get("board_bg_image"), "assets/boards"),
+            "dark_square_image": _clean_asset_path(preset.get("dark_square_image"), "assets/tiles"),
+            "light_square_image": _clean_asset_path(preset.get("light_square_image"), "assets/tiles"),
+        }
     resolved = resolve_user_default_assets(hue, tier)
     return {k: resolved.get(k) for k in DEFAULT_SLOT_KEYS}
