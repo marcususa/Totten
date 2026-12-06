@@ -42,6 +42,7 @@ class ThemeEditorWindow(ctk.CTkToplevel):
         self.color_inputs = {}
         self.swatch_buttons = {}
         self.active_entry = None
+        self.field_selected = False
 
         self.current_hue = 0.0
         self.current_sat = 0.85
@@ -189,9 +190,11 @@ class ThemeEditorWindow(ctk.CTkToplevel):
 
 # Bind view and controller methods to ThemeEditorWindow
 from gui.theme_editor_view import (
+    update_dropdown_thumbnails,
     draw_color_spectrum, pick_color_from_spectrum, on_saturation_changed,
-    on_brightness_changed, update_preview_from_hsv, set_active_entry,
-    validate_hex_input, update_swatch_live, on_entry_focus_out, build_editor_grid
+    on_brightness_changed, _find_active_coord_key, update_preview_from_hsv,
+    set_active_entry, validate_hex_input, update_swatch_live,
+    on_entry_focus_out, build_editor_grid
 )
 from gui.theme_editor_controller import (
     detect_active_hue, apply_preview_to_active, on_hue_selected,
@@ -199,9 +202,11 @@ from gui.theme_editor_controller import (
 )
 
 for method in [
+    update_dropdown_thumbnails,
     draw_color_spectrum, pick_color_from_spectrum, on_saturation_changed,
-    on_brightness_changed, update_preview_from_hsv, set_active_entry,
-    validate_hex_input, update_swatch_live, on_entry_focus_out, build_editor_grid,
+    on_brightness_changed, _find_active_coord_key, update_preview_from_hsv,
+    set_active_entry, validate_hex_input, update_swatch_live,
+    on_entry_focus_out, build_editor_grid,
     detect_active_hue, apply_preview_to_active, on_hue_selected,
     on_tier_selected, sync_current_view_to_memory, save_user_themes
 ]:

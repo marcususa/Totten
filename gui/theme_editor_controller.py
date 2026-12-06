@@ -23,7 +23,7 @@ def detect_active_hue(self):
 
 
 def apply_preview_to_active(self):
-    if not self.active_entry:
+    if not self.active_entry or not getattr(self, "field_selected", False):
         return
     r, g, b = colorsys.hsv_to_rgb(self.current_hue / 360.0, self.current_sat, self.current_val)
     hex_color = f"#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"

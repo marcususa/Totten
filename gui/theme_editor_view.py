@@ -48,7 +48,7 @@ def _contrast_text_for_hex(hex_color):
 
 
 def update_dropdown_thumbnails(self, hue_name, tier_name):
-    """Updates the color and mode pull-down menus so their colors reflect the selected hue and Light/Medium/Dark mode."""
+    """Updates the hue pull-down menu color while keeping the Light/Medium/Dark menu fixed."""
     tier_palette = (
         self.active_themes.get(hue_name, {}).get(tier_name)
         or THEME_DEFAULTS.get(hue_name, {}).get(tier_name)
@@ -81,28 +81,16 @@ def update_dropdown_thumbnails(self, hue_name, tier_name):
         except Exception:
             pass
 
-    # Mode (tier: Light / Medium / Dark) pull-down reflects that tier's surface background
-    tier_bg = (
-        normalize_hex_code(tier_palette.get("bg_surface"))
-        or normalize_hex_code(tier_palette.get("bg_primary"))
-        or normalize_hex_code(tier_palette.get("bg_main"))
-        or {"Light": "#e5e7eb", "Medium": "#4b5563", "Dark": "#1f2937"}.get(tier_name, "#1e3a8a")
-    )
-    tier_hover = (
-        normalize_hex_code(tier_palette.get("bg_elevated"))
-        or normalize_hex_code(tier_palette.get("bg_secondary"))
-        or hue_bg
-    )
-    tier_text = _contrast_text_for_hex(tier_bg)
-
+    # Keep Light / Medium / Dark tier pull-down on a fixed color
     if hasattr(self, "tier_menu"):
         try:
             self.tier_menu.configure(
-                fg_color=tier_bg,
-                button_color=tier_bg,
-                button_hover_color=tier_hover,
-                text_color=tier_text,
-                dropdown_hover_color=hue_bg,
+                fg_color="#1e3a8a",
+                button_color="#1e3a8a",
+                button_hover_color="#172554",
+                text_color="#ffffff",
+                dropdown_fg_color="#2b2b2b",
+                dropdown_hover_color="#1e3a8a",
             )
         except Exception:
             pass
@@ -148,15 +136,26 @@ def on_brightness_changed(self, val):
     self.update_preview_from_hsv()
 
 
+def _find_active_coord_key(self):
+    if not getattr(self, "active_entry", None):
+        return None
+    for coord_key, entry_widget in getattr(self, "color_inputs", {}).items():
+        if entry_widget == self.active_entry:
+            return coord_key
+    return None
+
+
 def update_preview_from_hsv(self):
-    r, g, b = colorsys.hsv_to_rgb(self.current_hue / 360.0, self.current_sat, self.current_val)
+    r, g, b = colorsys.hsv_to_rgb(
+        self.current_hue / 360.0, self.current_sat, self.current_val
+    )
     hex_val = f"#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"
     self.large_preview.configure(fg_color=hex_val, hover_color=hex_val)
     self.hex_display_lbl.configure(text=f"Hex: {hex_val}")
 
-
 def set_active_entry(self, entry_widget, color_val):
     self.active_entry = entry_widget
+    self.field_selected = True
     raw_val = entry_widget.get()
     normalized = normalize_hex_code(raw_val)
     if not normalized and hasattr(entry_widget, "cget") and entry_widget.cget("placeholder_text"):
@@ -229,6 +228,7 @@ def build_editor_grid(self, hue_name):
     self.color_inputs.clear()
     self.swatch_buttons.clear()
     self.active_entry = None
+    self.field_selected = False
 
     active_tier = self.selected_tier_var.get()
 
@@ -320,5 +320,6 @@ def build_editor_grid(self, hue_name):
             if is_active_tier and self.active_entry is None:
                 self.active_entry = entry
                 self.set_active_entry(entry, initial_color)
+                self.field_selected = False
 
         row_idx += 1
