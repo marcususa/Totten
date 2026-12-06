@@ -20,8 +20,8 @@ def _load_json_dict(json_path):
         try:
             with open(json_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            if isinstance(data, dict):
-                return data
+                if isinstance(data, dict):
+                    return data
         except Exception as e:
             print(f"[THEME] Error reading {json_path.name}: {e}")
     return {}
@@ -158,11 +158,11 @@ def load_all_themes():
         try:
             with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
                 u_data = json.load(f)
-            if isinstance(u_data, dict):
-                custom_dict = u_data.get("custom_themes", {})
-                if isinstance(custom_dict, dict) and custom_dict:
-                    for hue_key, hue_val in custom_dict.items():
-                        themes[hue_key] = hue_val
+                if isinstance(u_data, dict):
+                    custom_dict = u_data.get("custom_themes", {})
+                    if isinstance(custom_dict, dict) and custom_dict:
+                        for hue_key, hue_val in custom_dict.items():
+                            themes[hue_key] = hue_val
         except Exception as e:
             print(f"[THEME] Error loading custom themes from {USER_THEMES_FILE}: {e}")
 
@@ -175,8 +175,8 @@ def load_user_data():
         try:
             with open(USER_THEMES_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            if isinstance(data, dict):
-                return data
+                if isinstance(data, dict):
+                    return data
         except Exception:
             pass
     return {}
@@ -199,10 +199,41 @@ def save_user_data(data, replace=False):
     try:
         with open(USER_THEMES_FILE, "w", encoding="utf-8") as f:
             json.dump(data_to_save, f, indent=4)
-        f.flush()
-        os.fsync(f.fileno())
+            f.flush()
+            os.fsync(f.fileno())
     except Exception as e:
         print(f"[THEME] Error saving user data: {e}")
+
+
+def resolve_layered_color(key, hue=None, tier=None, fallback=None):
+    """3-layer lookup for a theme variable:
+    1) user_themes.json custom_themes[hue][tier][key] (or active_theme/custom_mixed_theme)
+    2) theme_defaults.json[hue][tier][key]
+    3) Red Medium emergency fallback from theme_defaults.json (or provided fallback)
+    """
+    user_data = _load_json_dict(USER_THEMES_FILE)
+    default_data = _load_json_dict(DEFAULTS_FILE)
+
+    target_hue = hue or user_data.get("last_active_hue") or user_data.get("mixer_state", {}).get("color1_hue") or "Yellow"
+    target_tier = tier or user_data.get("last_active_tier") or user_data.get("mixer_state", {}).get("color1_tier") or "Dark"
+
+    # Layer 1: user_themes.json (custom_themes for hue/tier)
+    custom_themes = user_data.get("custom_themes")
+    user_tier = _find_tier_dict(custom_themes, target_hue, target_tier)
+    if isinstance(user_tier, dict) and key in user_tier and user_tier[key] is not None:
+        return user_tier[key]
+
+    # Layer 2: theme_defaults.json for hue/tier
+    default_tier = _find_tier_dict(default_data, target_hue, target_tier)
+    if isinstance(default_tier, dict) and key in default_tier and default_tier[key] is not None:
+        return default_tier[key]
+
+    # Layer 3: Emergency fallback -> Red Medium in theme_defaults.json
+    red_medium = _find_tier_dict(default_data, "Red", "Medium")
+    if isinstance(red_medium, dict) and key in red_medium and red_medium[key] is not None:
+        return red_medium[key]
+
+    return fallback
 
 
 def get_active_theme_dict():
@@ -219,11 +250,17 @@ def get_active_theme_dict():
     defaults = load_all_themes()
     hue = user_data.get("last_active_hue") or "Yellow"
     tier = user_data.get("last_active_tier") or "Dark"
-    return (
+    resolved_from_defaults = (
         defaults.get(hue, {}).get(tier)
         or defaults.get("Yellow", {}).get("Dark")
-        or defaults.get("Purple", {}).get("Medium", {})
+        or defaults.get("Purple", {}).get("Medium")
     )
+    if isinstance(resolved_from_defaults, dict) and resolved_from_defaults:
+        return resolved_from_defaults
+
+    default_raw = _load_json_dict(DEFAULTS_FILE)
+    red_medium = _find_tier_dict(default_raw, "Red", "Medium")
+    return red_medium if isinstance(red_medium, dict) else {}
 
 
 def reload_global_theme():
@@ -422,11 +459,11 @@ def handle_remove_board_background(clear_tiles=True):
             t_state["active_light_tile"] = None
             user_data["square_tile_state"] = t_state
 
-        b_state = dict(user_data.get("board_background_state", {}))
-        b_state.pop("active_board_file", None)
-        b_state.pop("resolved_board_file", None)
-        b_state["disabled"] = True
-        user_data["board_background_state"] = b_state
+            b_state = dict(user_data.get("board_background_state", {}))
+            b_state.pop("active_board_file", None)
+            b_state.pop("resolved_board_file", None)
+            b_state["disabled"] = True
+            user_data["board_background_state"] = b_state
 
         for theme_key in ("active_theme", "custom_mixed_theme"):
             t_dict = user_data.get(theme_key)

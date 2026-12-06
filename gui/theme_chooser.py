@@ -103,9 +103,6 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                 self.group_columns[g] = col
 
         self.group_locked = {g: True for g in self.variable_groups}
-        for g, locked in saved_group_locks.items():
-            if g in self.group_locked:
-                self.group_locked[g] = bool(locked)
 
         self.var_columns = {}
         for group_name, variables in self.variable_groups.items():
@@ -398,7 +395,6 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         raw_light = self.selected_light_tile_var.get()
 
         dark_tile = None if (not raw_dark or raw_dark == theme_view.NONE_OPTION_LABEL) else raw_dark
-        # Skipping light square tile keeps it None so the active theme's light_square color is used
         light_tile = (
             None
             if (not raw_light or raw_light in (theme_view.SKIP_LIGHT_TILE_LABEL, theme_view.NONE_OPTION_LABEL))
@@ -517,8 +513,8 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                     top_entry["group_columns"] = dict(self.group_columns)
                     top_entry["group_locks"] = dict(self.group_locked)
                     top_entry["var_columns"] = dict(self.var_columns)
-                    current_themes = [top_entry, *current_themes[1:]]
-                    user_data["current_themes"] = current_themes
+                current_themes = [top_entry, *current_themes[1:]]
+                user_data["current_themes"] = current_themes
 
             save_user_data(user_data)
         except Exception as e:
@@ -607,17 +603,53 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         user_data["board_background_state"] = b_state
         save_user_data(user_data, replace=True)
 
+    def _resolve_layered_tier_palette(self, hue, tier):
+        """Resolves (hue, tier) across: 1) user_themes.json custom_themes, 2) theme_defaults.json, 3) Red Medium fallback."""
+        user_data = load_user_data()
+        custom_themes = user_data.get("custom_themes") if isinstance(user_data.get("custom_themes"), dict) else {}
+
+        def lookup_in(source_root, target_hue, target_tier):
+            if not isinstance(source_root, dict) or not target_hue:
+                return None
+            hue_block = source_root.get(target_hue)
+            if not isinstance(hue_block, dict):
+                for k, v in source_root.items():
+                    if isinstance(k, str) and k.lower() == str(target_hue).lower() and isinstance(v, dict):
+                        hue_block = v
+                        break
+            if not isinstance(hue_block, dict):
+                return None
+            if target_tier and isinstance(hue_block.get(target_tier), dict):
+                return hue_block[target_tier]
+            if target_tier:
+                for k, v in hue_block.items():
+                    if isinstance(k, str) and k.lower() == str(target_tier).lower() and isinstance(v, dict):
+                        return v
+            return None
+
+        user_tier = lookup_in(custom_themes, hue, tier)
+        if isinstance(user_tier, dict) and user_tier:
+            return user_tier
+
+        from .theme_data import DEFAULTS_FILE, _load_json_dict
+        defaults_root = _load_json_dict(DEFAULTS_FILE)
+        default_tier = lookup_in(defaults_root, hue, tier)
+        if isinstance(default_tier, dict) and default_tier:
+            return default_tier
+
+        red_medium = lookup_in(defaults_root, "Red", "Medium")
+        if isinstance(red_medium, dict) and red_medium:
+            return red_medium
+
+        return {}
+
     def apply_theme_live(self, hue, tier):
         try:
-            tiers = AVAILABLE_THEMES.get(hue, {})
-            tier_data = tiers.get(tier, {})
+            tier_data = self._resolve_layered_tier_palette(hue, tier)
             if not tier_data:
-                for k, v in tiers.items():
-                    if k.lower() == tier.lower():
-                        tier_data = v
-                        break
-            if not tier_data and tiers:
-                tier_data = list(tiers.values())[0]
+                tiers = AVAILABLE_THEMES.get(hue, {})
+                if tiers:
+                    tier_data = list(tiers.values())[0]
 
             mixer_state = {
                 "color1_hue": hue,
@@ -665,15 +697,8 @@ class ThemeChooserWindow(ctk.CTkToplevel):
         c2_tier = self.ui_tier_var.get()
 
         try:
-            def get_tier_dict(hue, tier_name):
-                tiers = AVAILABLE_THEMES.get(hue, {})
-                for k, v in tiers.items():
-                    if k.lower() == tier_name.lower():
-                        return v
-                return list(tiers.values())[0] if tiers else {}
-
-            c1_base = get_tier_dict(color1_hue, c1_tier)
-            c2_base = get_tier_dict(color2_hue, c2_tier)
+            c1_base = self._resolve_layered_tier_palette(color1_hue, c1_tier)
+            c2_base = self._resolve_layered_tier_palette(color2_hue, c2_tier)
 
             mixed_tier = {}
             for var, col in self.var_columns.items():
@@ -713,7 +738,6 @@ class ThemeChooserWindow(ctk.CTkToplevel):
                 "var_columns": dict(self.var_columns),
             }
             save_user_data(user_data, replace=True)
-            # Keep active board/tiles intact when mixing colors unless explicitly changed
             reload_global_theme()
             self.sync_asset_selectors_from_state()
 

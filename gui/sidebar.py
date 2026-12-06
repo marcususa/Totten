@@ -245,31 +245,26 @@ class Sidebar(ctk.CTkFrame):
             try:
                 with open(self.CONFIG_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                if isinstance(data, dict):
-                    return data
+                    if isinstance(data, dict):
+                        return data
             except Exception as e:
                 print(f"[DEBUG] Error loading accounts config: {e}")
         return {"chess_com": None, "lichess": None}
 
     def _set_active_platform(self, platform):
-        """Highlights the active platform button using THEME colors."""
+        """Updates active platform while keeping both platform buttons styled with btn_initial."""
         self.active_platform = platform
         btn_initial = _theme_color("btn_initial", "bg_surface")
-        bg_surface = _theme_color("bg_surface", "bg_panel")
         btn_text_color = _theme_color("text_primary", "text_secondary")
 
-        if platform == "chess_com":
-            self.btn_cc_user.configure(
-                fg_color=btn_initial,
-                text_color=btn_text_color,
-            )
-            self.btn_lich_user.configure(fg_color=bg_surface, text_color=btn_text_color)
-        else:
-            self.btn_lich_user.configure(
-                fg_color=btn_initial,
-                text_color=btn_text_color,
-            )
-            self.btn_cc_user.configure(fg_color=bg_surface, text_color=btn_text_color)
+        self.btn_cc_user.configure(
+            fg_color=btn_initial,
+            text_color=btn_text_color,
+        )
+        self.btn_lich_user.configure(
+            fg_color=btn_initial,
+            text_color=btn_text_color,
+        )
 
     def _matches_time_control(self, game):
         """Checks whether a parsed chess.pgn.Game matches active sidebar time-control filters."""
@@ -668,3 +663,4 @@ def toggle_sidebar():
 
         sidebar.grid(row=0, column=0, sticky="nsew", padx=2, pady=2)
         state.sidebar_visible = True
+
