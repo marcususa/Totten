@@ -5,7 +5,6 @@ from pathlib import Path
 GUI_DIR = Path(__file__).resolve().parent
 ROOT_DIR = GUI_DIR.parent
 
-USER_DEFAULTS_PATH = ROOT_DIR / "user_defaults.json"
 BOARD_THEMES_PATH = ROOT_DIR / "board_themes.json"
 BOARD_DEFAULTS_PATH = ROOT_DIR / "board_defaults.json"
 USER_THEMES_PATH = ROOT_DIR / "user_themes.json"
@@ -57,36 +56,82 @@ def _clean_asset_path(val, default_folder: str) -> str | None:
 
 
 def _resolve_preset_board_entry(hue: str | None, tier: str | None) -> dict:
-    """Checks board_themes.json first, then board_defaults.json, for (hue, tier)."""
+    """Checks board_defaults.json first, then board_themes.json, for (hue, tier)."""
     if not hue:
         return {}
-    for source_path in (BOARD_THEMES_PATH, BOARD_DEFAULTS_PATH):
+    for source_path in (BOARD_DEFAULTS_PATH, BOARD_THEMES_PATH):
         source_data = _load_json_dict(source_path)
         entry = _find_tier_entry(source_data, hue, tier or "")
-        if isinstance(entry, dict) and any(entry.get(k) for k in DEFAULT_SLOT_KEYS):
+        if isinstance(entry, dict) and entry:
             return entry
     return {}
+
+
+def _has_any_user_themes_state(user_themes: dict) -> bool:
+    if not isinstance(user_themes, dict) or not user_themes:
+        return False
+    return bool(
+        user_themes.get("active_theme")
+        or user_themes.get("custom_mixed_theme")
+        or user_themes.get("last_active_hue")
+        or "board_bg_image" in user_themes
+        or "dark_square_image" in user_themes
+        or "light_square_image" in user_themes
+        or isinstance(user_themes.get("board_background_state"), dict)
+        or isinstance(user_themes.get("square_tile_state"), dict)
+    )
 
 
 def resolve_user_default_assets(hue: str | None = None, tier: str | None = None) -> dict:
     """
     Resolves board/tile assignments with priority:
-    1. user_defaults.json (global assignments first, then hue/tier specific)
-    2. user_themes.json (active states)
-    3. board_themes.json, then board_defaults.json (hue/tier assignments)
-    4. assets/boards/wood.png fallback (unless board_bg_disabled is explicitly True)
+    1. user_themes.json (active_theme / custom_mixed_theme / explicit state)
+    2. board_defaults.json / board_themes.json for (hue, tier)
+    3. Yellow -> Dark wood fallback on fresh startup (none for Red -> Medium)
     """
-    user_defaults = _load_json_dict(USER_DEFAULTS_PATH)
     user_themes = _load_json_dict(USER_THEMES_PATH)
+    active_hue = hue or user_themes.get("last_active_hue")
+    active_tier = tier or user_themes.get("last_active_tier")
 
-    # Check if user explicitly removed the background
-    bg_disabled = bool(
-        user_defaults.get("board_bg_disabled")
-        if "board_bg_disabled" in user_defaults
-        else user_themes.get("board_bg_disabled", False)
+    active_theme = (
+        user_themes.get("custom_mixed_theme")
+        if isinstance(user_themes.get("custom_mixed_theme"), dict) and user_themes.get("custom_mixed_theme")
+        else user_themes.get("active_theme")
+        if isinstance(user_themes.get("active_theme"), dict)
+        else {}
+    )
+    ut_tiles = (
+        user_themes.get("square_tile_state")
+        if isinstance(user_themes.get("square_tile_state"), dict)
+        else {}
+    )
+    ut_board = (
+        user_themes.get("board_background_state")
+        if isinstance(user_themes.get("board_background_state"), dict)
+        else {}
     )
 
-    if bg_disabled:
+    bg_disabled = bool(
+        user_themes.get(
+            "board_bg_disabled",
+            ut_board.get("disabled", active_theme.get("board_bg_disabled", False)),
+        )
+    )
+
+    dark_tile = _clean_asset_path(
+        user_themes.get("dark_square_image")
+        or ut_tiles.get("active_dark_tile")
+        or active_theme.get("dark_square_image"),
+        "assets/tiles",
+    )
+    light_tile = _clean_asset_path(
+        user_themes.get("light_square_image")
+        or ut_tiles.get("active_light_tile")
+        or active_theme.get("light_square_image"),
+        "assets/tiles",
+    )
+
+    if bg_disabled and not (dark_tile or light_tile):
         return {
             "board_bg_image": None,
             "dark_square_image": None,
@@ -94,69 +139,45 @@ def resolve_user_default_assets(hue: str | None = None, tier: str | None = None)
             "board_bg_disabled": True,
         }
 
-    # 1. Check user_defaults.json (root-level keys, state blocks, or hue/tier entry)
-    ud_tier = _find_tier_entry(user_defaults, hue or "", tier or "")
-    ud_tiles = user_defaults.get("square_tile_state") if isinstance(user_defaults.get("square_tile_state"), dict) else {}
-    ud_board = user_defaults.get("board_background_state") if isinstance(user_defaults.get("board_background_state"), dict) else {}
-
-    dark_tile = _clean_asset_path(
-        user_defaults.get("dark_square_image")
-        or ud_tiles.get("active_dark_tile")
-        or ud_tier.get("dark_square_image"),
-        "assets/tiles",
-    )
-    light_tile = _clean_asset_path(
-        user_defaults.get("light_square_image")
-        or ud_tiles.get("active_light_tile")
-        or ud_tier.get("light_square_image"),
-        "assets/tiles",
-    )
-    board_bg = _clean_asset_path(
-        user_defaults.get("board_bg_image")
-        or ud_board.get("active_board_file")
-        or ud_tier.get("board_bg_image"),
-        "assets/boards",
-    )
-
-    # 2. Fallback to user_themes.json active state if user_defaults.json had nothing assigned
-    if not (dark_tile or light_tile or board_bg):
-        ut_tiles = user_themes.get("square_tile_state") if isinstance(user_themes.get("square_tile_state"), dict) else {}
-        ut_board = user_themes.get("board_background_state") if isinstance(user_themes.get("board_background_state"), dict) else {}
-        dark_tile = _clean_asset_path(ut_tiles.get("active_dark_tile"), "assets/tiles")
-        light_tile = _clean_asset_path(ut_tiles.get("active_light_tile"), "assets/tiles")
-        board_bg = _clean_asset_path(
-            user_themes.get("board_bg_image") or ut_board.get("active_board_file"),
-            "assets/boards",
+    board_bg = None
+    if not bg_disabled:
+        raw_board = (
+            user_themes.get("board_bg_image")
+            or ut_board.get("active_board_file")
+            or active_theme.get("board_bg_image")
         )
+        board_bg = _clean_asset_path(raw_board, "assets/boards")
 
-    # 3. Fallback to board_themes.json, then board_defaults.json for (hue, tier)
-    if not (dark_tile or light_tile or board_bg) and hue:
-        base_entry = _resolve_preset_board_entry(hue, tier)
-        dark_tile = _clean_asset_path(base_entry.get("dark_square_image"), "assets/tiles")
-        light_tile = _clean_asset_path(base_entry.get("light_square_image"), "assets/tiles")
-        board_bg = _clean_asset_path(base_entry.get("board_bg_image"), "assets/boards")
+    # Fallback to board_defaults.json / board_themes.json for (active_hue, active_tier)
+    if not (dark_tile or light_tile or board_bg) and active_hue:
+        preset = _resolve_preset_board_entry(active_hue, active_tier or "Dark")
+        if preset:
+            dark_tile = _clean_asset_path(preset.get("dark_square_image"), "assets/tiles")
+            light_tile = _clean_asset_path(preset.get("light_square_image"), "assets/tiles")
+            if not bg_disabled:
+                board_bg = _clean_asset_path(preset.get("board_bg_image"), "assets/boards")
 
-    # 4. Final fallback: assets/boards/wood.png if nothing is assigned and not explicitly removed
-    if not (dark_tile or light_tile or board_bg):
-        if (ROOT_DIR / FALLBACK_WOOD_BOARD).exists():
-            board_bg = FALLBACK_WOOD_BOARD
+    # Fresh startup fallback: Yellow Dark Wood only when no user_themes.json exists yet
+    if not _has_any_user_themes_state(user_themes) and not (dark_tile or light_tile or board_bg):
+        if (active_hue or "Yellow").lower() == "yellow" and (active_tier or "Dark").lower() == "dark":
+            preset = _resolve_preset_board_entry("Yellow", "Dark")
+            board_bg = _clean_asset_path(preset.get("board_bg_image"), "assets/boards")
+            if not board_bg and (ROOT_DIR / FALLBACK_WOOD_BOARD).exists():
+                board_bg = FALLBACK_WOOD_BOARD
 
     return {
-        "board_bg_image": None if (dark_tile or light_tile) else board_bg,
+        "board_bg_image": board_bg,
         "dark_square_image": dark_tile,
         "light_square_image": light_tile,
-        "board_bg_disabled": False,
+        "board_bg_disabled": bg_disabled,
     }
 
 
 def resolve_board_default(hue: str, tier: str) -> dict:
-    """Returns preset board/tile assignments for (hue, tier), or resolved fallback slots."""
+    """Returns preset board/tile assignments for (hue, tier) from board_defaults.json."""
     preset = _resolve_preset_board_entry(hue, tier)
-    if preset:
-        return {
-            "board_bg_image": _clean_asset_path(preset.get("board_bg_image"), "assets/boards"),
-            "dark_square_image": _clean_asset_path(preset.get("dark_square_image"), "assets/tiles"),
-            "light_square_image": _clean_asset_path(preset.get("light_square_image"), "assets/tiles"),
-        }
-    resolved = resolve_user_default_assets(hue, tier)
-    return {k: resolved.get(k) for k in DEFAULT_SLOT_KEYS}
+    return {
+        "board_bg_image": _clean_asset_path(preset.get("board_bg_image"), "assets/boards"),
+        "dark_square_image": _clean_asset_path(preset.get("dark_square_image"), "assets/tiles"),
+        "light_square_image": _clean_asset_path(preset.get("light_square_image"), "assets/tiles"),
+    }

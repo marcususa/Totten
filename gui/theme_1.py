@@ -1,7 +1,12 @@
+import json
 from pathlib import Path
 import customtkinter as ctk
 
-from .theme_defaults import resolve_user_default_assets
+from .theme_defaults import (
+    BOARD_DEFAULTS_PATH,
+    resolve_board_default,
+    resolve_user_default_assets,
+)
 from .theme_data import load_all_themes, load_user_data
 from . import theme_view
 
@@ -14,6 +19,19 @@ BTN_BG = "#1e3a8a"
 BTN_HOVER = "#172554"
 TEXT_PRIMARY = "#ffffff"
 TEXT_SECONDARY = "#e5e7eb"
+
+
+def _load_board_defaults_map() -> dict:
+    if not BOARD_DEFAULTS_PATH.exists():
+        return {}
+    try:
+        data = json.loads(BOARD_DEFAULTS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+BOARD_DEFAULTS_MAP = _load_board_defaults_map()
 
 
 class ThemeChooserBase(ctk.CTkToplevel):
@@ -168,6 +186,34 @@ class ThemeChooserBase(ctk.CTkToplevel):
         tier = user_data.get("last_active_tier") or "Dark"
         assets = resolve_user_default_assets(hue, tier)
 
+        # If no explicit user asset is set yet, check board_defaults.json for (hue, tier)
+        has_explicit = bool(
+            user_data.get("board_bg_image")
+            or user_data.get("dark_square_image")
+            or user_data.get("light_square_image")
+            or (
+                isinstance(user_data.get("board_background_state"), dict)
+                and user_data["board_background_state"].get("active_board_file")
+            )
+            or (
+                isinstance(user_data.get("square_tile_state"), dict)
+                and (
+                    user_data["square_tile_state"].get("active_dark_tile")
+                    or user_data["square_tile_state"].get("active_light_tile")
+                )
+            )
+            or user_data.get("board_bg_disabled") is True
+        )
+        if not has_explicit:
+            preset = resolve_board_default(hue, tier)
+            if any(preset.values()):
+                assets = {
+                    "board_bg_image": preset.get("board_bg_image"),
+                    "dark_square_image": preset.get("dark_square_image"),
+                    "light_square_image": preset.get("light_square_image"),
+                    "board_bg_disabled": False,
+                }
+
         dark_tile = (
             Path(assets["dark_square_image"]).name
             if assets.get("dark_square_image")
@@ -187,6 +233,18 @@ class ThemeChooserBase(ctk.CTkToplevel):
         self.selected_board_asset_var.set(board_file or theme_view.NONE_OPTION_LABEL)
         self.selected_dark_tile_var.set(dark_tile or theme_view.NONE_OPTION_LABEL)
         self.selected_light_tile_var.set(light_tile or theme_view.SKIP_LIGHT_TILE_LABEL)
+
+    def _resolve_swatch_color(self, tier_data: dict, hue_name: str, tier_key: str) -> str:
+        if hue_name == "Red" and tier_key == "Medium":
+            return tier_data.get("dark_square") or tier_data.get("btn_initial") or "#591010"
+        board_entry = BOARD_DEFAULTS_MAP.get(hue_name, {}).get(tier_key, {})
+        if isinstance(board_entry, dict) and board_entry.get("dark_square_image"):
+            return tier_data.get("dark_square") or tier_data.get("btn_initial") or BTN_BG
+        return (
+            tier_data.get("dark_square")
+            or tier_data.get("light_square")
+            or BTN_BG
+        )
 
     def _build_swatches_column(self):
         left_column = ctk.CTkFrame(self.main_frame, fg_color="transparent")
@@ -234,11 +292,7 @@ class ThemeChooserBase(ctk.CTkToplevel):
             for col_offset, tier_key in enumerate(tier_keys, start=1):
                 tier_data = tiers.get(tier_key)
                 if tier_data and isinstance(tier_data, dict):
-                    swatch_color = (
-                        tier_data.get("dark_square")
-                        or tier_data.get("light_square")
-                        or BTN_BG
-                    )
+                    swatch_color = self._resolve_swatch_color(tier_data, hue_name, tier_key)
                     swatch = ctk.CTkButton(
                         grid_container,
                         text="",

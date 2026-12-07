@@ -1,3 +1,4 @@
+from pathlib import Path
 import customtkinter as ctk
 
 from .theme_1 import (
@@ -8,8 +9,88 @@ from .theme_1 import (
     BTN_HOVER,
     TEXT_PRIMARY,
 )
-from .theme_data import load_user_data, save_user_data
+from .theme_defaults import BOARD_DEFAULTS_PATH, _find_tier_entry
+from .theme_data import (
+    _load_json_dict,
+    load_user_data,
+    reload_global_theme,
+    save_user_data,
+)
 from . import theme_view
+
+
+def _sync_board_assets_for_selection(mixer_window, hue: str, tier: str):
+    """Applies board_defaults.json board/tile defaults for (hue, tier) into user_themes.json."""
+    if str(hue).lower() == "red" and str(tier).lower() == "medium":
+        slot_cfg = {}
+    else:
+        board_defaults = _load_json_dict(BOARD_DEFAULTS_PATH)
+        slot_cfg = _find_tier_entry(board_defaults, hue, tier) or {}
+
+    board_bg = slot_cfg.get("board_bg_image")
+    dark_tile = slot_cfg.get("dark_square_image")
+    light_tile = slot_cfg.get("light_square_image")
+
+    user_data = load_user_data()
+    active_theme = dict(user_data.get("active_theme") or {})
+    t_state = dict(user_data.get("square_tile_state") or {})
+    b_state = dict(user_data.get("board_background_state") or {})
+
+    if board_bg:
+        active_theme["board_bg_image"] = board_bg
+        active_theme["board_bg_disabled"] = False
+        active_theme.pop("dark_square_image", None)
+        active_theme.pop("light_square_image", None)
+        t_state["active_dark_tile"] = None
+        t_state["active_light_tile"] = None
+        b_state["active_board_file"] = Path(board_bg).name
+        b_state["resolved_board_file"] = Path(board_bg).name
+        b_state["disabled"] = False
+        user_data["board_bg_image"] = board_bg
+        user_data["board_bg_disabled"] = False
+    elif dark_tile or light_tile:
+        active_theme["board_bg_image"] = None
+        active_theme["board_bg_disabled"] = True
+        b_state["disabled"] = True
+        b_state.pop("active_board_file", None)
+        b_state.pop("resolved_board_file", None)
+        user_data["board_bg_image"] = None
+        user_data["board_bg_disabled"] = True
+        if dark_tile:
+            active_theme["dark_square_image"] = dark_tile
+            t_state["active_dark_tile"] = Path(dark_tile).name
+        else:
+            active_theme.pop("dark_square_image", None)
+            t_state["active_dark_tile"] = None
+        if light_tile:
+            active_theme["light_square_image"] = light_tile
+            t_state["active_light_tile"] = Path(light_tile).name
+        else:
+            active_theme.pop("light_square_image", None)
+            t_state["active_light_tile"] = None
+    else:
+        active_theme["board_bg_image"] = None
+        active_theme.pop("dark_square_image", None)
+        active_theme.pop("light_square_image", None)
+        active_theme["board_bg_disabled"] = False
+        b_state["disabled"] = False
+        t_state["active_dark_tile"] = None
+        t_state["active_light_tile"] = None
+        b_state.pop("active_board_file", None)
+        b_state.pop("resolved_board_file", None)
+        user_data["board_bg_image"] = None
+        user_data["board_bg_disabled"] = False
+
+    user_data["active_theme"] = active_theme
+    user_data["square_tile_state"] = t_state
+    user_data["board_background_state"] = b_state
+    save_user_data(user_data, replace=True)
+    reload_global_theme()
+
+    if hasattr(mixer_window, "sync_asset_selectors_from_state") and callable(
+        mixer_window.sync_asset_selectors_from_state
+    ):
+        mixer_window.sync_asset_selectors_from_state()
 
 
 class ThemeMixerSection(ThemeChooserBase):
@@ -78,7 +159,7 @@ class ThemeMixerSection(ThemeChooserBase):
                 font=("Arial", 10, "bold"),
                 border_width=1.5,
                 border_color=NEUTRAL_RING,
-                command=lambda name=t_name: theme_view.set_tier(self, self.board_tier_var, name),
+                command=lambda name=t_name: self._on_board_tier_changed(name),
             )
             btn.pack(side="left", padx=2)
             self.board_tier_btns[t_name] = btn
@@ -129,7 +210,7 @@ class ThemeMixerSection(ThemeChooserBase):
                 font=("Arial", 10, "bold"),
                 border_width=1.5,
                 border_color=NEUTRAL_RING,
-                command=lambda name=t_name: theme_view.set_tier(self, self.ui_tier_var, name),
+                command=lambda name=t_name: self._on_ui_tier_changed(name),
             )
             btn.pack(side="left", padx=2)
             self.ui_tier_btns[t_name] = btn
@@ -174,10 +255,18 @@ class ThemeMixerSection(ThemeChooserBase):
             y_coord = max(0, min(self.winfo_y(), screen_height - window_height))
             self.geometry(f"{window_width}x{window_height}+{x_coord}+{y_coord}")
 
+    def _on_board_tier_changed(self, tier_name: str):
+        theme_view.set_tier(self, self.board_tier_var, tier_name)
+        _sync_board_assets_for_selection(self, self.board_combo_var.get(), tier_name)
+
+    def _on_ui_tier_changed(self, tier_name: str):
+        theme_view.set_tier(self, self.ui_tier_var, tier_name)
+
     def _on_color1_changed(self, selected_hue):
         if selected_hue:
             self.board_combo_var.set(selected_hue)
             self.save_mixer_state()
+            _sync_board_assets_for_selection(self, selected_hue, self.board_tier_var.get())
 
     def _on_color2_changed(self, selected_hue):
         if selected_hue:
@@ -224,8 +313,8 @@ class ThemeMixerSection(ThemeChooserBase):
                     top_entry["group_columns"] = dict(self.group_columns)
                     top_entry["group_locks"] = dict(self.group_locked)
                     top_entry["var_columns"] = dict(self.var_columns)
-                    current_themes = [top_entry, *current_themes[1:]]
-                    user_data["current_themes"] = current_themes
+                current_themes = [top_entry, *current_themes[1:]]
+                user_data["current_themes"] = current_themes
 
             save_user_data(user_data)
         except Exception as e:

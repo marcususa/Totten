@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import customtkinter as ctk
 
@@ -134,16 +133,19 @@ class ThemeChooserWindow(ThemeMixerSection):
         self._refresh_parent()
 
     def _lookup_board_theme_entry(self, hue: str, tier: str) -> dict:
-        """Looks up (hue, tier) board/tile assignment from board_themes.json first, then board_defaults."""
-        board_themes = _load_json_dict(BOARD_THEMES_PATH)
-        entry = _find_tier_entry(board_themes, hue, tier)
-        if isinstance(entry, dict) and entry:
-            return entry
+        """Looks up (hue, tier) board/tile assignment from board_defaults.json first."""
+        if str(hue).lower() == "red" and str(tier).lower() == "medium":
+            return {}
 
         board_defaults = _load_json_dict(BOARD_DEFAULTS_PATH)
         default_entry = _find_tier_entry(board_defaults, hue, tier)
         if isinstance(default_entry, dict) and default_entry:
             return default_entry
+
+        board_themes = _load_json_dict(BOARD_THEMES_PATH)
+        entry = _find_tier_entry(board_themes, hue, tier)
+        if isinstance(entry, dict) and entry:
+            return entry
 
         return resolve_board_default(hue, tier) or {}
 
@@ -168,12 +170,16 @@ class ThemeChooserWindow(ThemeMixerSection):
             b_state["active_board_file"] = Path(board_bg).name
             b_state["resolved_board_file"] = Path(board_bg).name
             b_state["disabled"] = False
+            user_data["board_bg_image"] = board_bg
+            user_data["board_bg_disabled"] = False
         elif dark_tile or light_tile:
             active_theme.pop("board_bg_image", None)
             active_theme["board_bg_disabled"] = True
             b_state["disabled"] = True
             b_state.pop("active_board_file", None)
             b_state.pop("resolved_board_file", None)
+            user_data["board_bg_image"] = None
+            user_data["board_bg_disabled"] = True
             if dark_tile:
                 active_theme["dark_square_image"] = dark_tile
                 t_state["active_dark_tile"] = Path(dark_tile).name
@@ -187,7 +193,7 @@ class ThemeChooserWindow(ThemeMixerSection):
                 active_theme.pop("light_square_image", None)
                 t_state["active_light_tile"] = None
         else:
-            active_theme.pop("board_bg_image", None)
+            active_theme["board_bg_image"] = None
             active_theme.pop("dark_square_image", None)
             active_theme.pop("light_square_image", None)
             active_theme["board_bg_disabled"] = False
@@ -196,9 +202,23 @@ class ThemeChooserWindow(ThemeMixerSection):
             t_state["active_light_tile"] = None
             b_state.pop("active_board_file", None)
             b_state.pop("resolved_board_file", None)
+            user_data["board_bg_image"] = None
+            user_data["board_bg_disabled"] = False
 
-        user_data.pop("board_bg_image", None)
-        user_data.pop("board_bg_disabled", None)
+        if isinstance(user_data.get("custom_mixed_theme"), dict):
+            mixed_copy = dict(user_data["custom_mixed_theme"])
+            mixed_copy["board_bg_image"] = active_theme.get("board_bg_image")
+            mixed_copy["board_bg_disabled"] = active_theme.get("board_bg_disabled", False)
+            if "dark_square_image" in active_theme:
+                mixed_copy["dark_square_image"] = active_theme["dark_square_image"]
+            else:
+                mixed_copy.pop("dark_square_image", None)
+            if "light_square_image" in active_theme:
+                mixed_copy["light_square_image"] = active_theme["light_square_image"]
+            else:
+                mixed_copy.pop("light_square_image", None)
+            user_data["custom_mixed_theme"] = mixed_copy
+
         user_data["active_theme"] = active_theme
         user_data["square_tile_state"] = t_state
         user_data["board_background_state"] = b_state
@@ -359,6 +379,7 @@ class ThemeChooserWindow(ThemeMixerSection):
                 "var_columns": dict(self.var_columns),
             }
             save_user_data(user_data, replace=True)
+            self._apply_board_default_for_hue_tier(color1_hue, c1_tier)
             reload_global_theme()
             self.sync_asset_selectors_from_state()
 

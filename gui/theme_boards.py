@@ -7,6 +7,7 @@ from PIL import Image, ImageTk
 from .theme_data import (
     load_user_data,
     save_user_data,
+    reload_global_theme,
     handle_board_background_upload,
     handle_remove_board_background,
 )
@@ -198,9 +199,12 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
             if self.active_board_name:
                 b_state["active_board_file"] = self.active_board_name
                 b_state["resolved_board_file"] = self.active_board_name
+                b_state["disabled"] = False
             else:
                 b_state.pop("active_board_file", None)
                 b_state.pop("resolved_board_file", None)
+                if self.active_dark_tile or self.active_light_tile:
+                    b_state["disabled"] = True
             user_data["board_background_state"] = b_state
 
             t_state = dict(user_data.get("square_tile_state", {}))
@@ -209,6 +213,18 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
             t_state["recent_dark_tiles"] = list(self.recent_dark_tiles)
             t_state["recent_light_tiles"] = list(self.recent_light_tiles)
             user_data["square_tile_state"] = t_state
+
+            for theme_key in ("active_theme", "custom_mixed_theme"):
+                t_dict = user_data.get(theme_key)
+                if isinstance(t_dict, dict):
+                    if self.active_dark_tile:
+                        t_dict["dark_square_image"] = f"assets/tiles/{self.active_dark_tile}"
+                    else:
+                        t_dict.pop("dark_square_image", None)
+                    if self.active_light_tile:
+                        t_dict["light_square_image"] = f"assets/tiles/{self.active_light_tile}"
+                    else:
+                        t_dict.pop("light_square_image", None)
 
             save_user_data(user_data)
         except Exception as e:
@@ -545,7 +561,6 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
             handle_board_background_upload(str(chosen_path))
             self._persist_all_state()
 
-        from .theme_data import reload_global_theme
         reload_global_theme()
         self.refresh_all_grids()
         self._refresh_live_ui()
@@ -640,10 +655,10 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
                 self.recent_boards.remove(target_name)
             if self.active_board_name == target_name:
                 self.active_board_name = None
-                try:
-                    handle_remove_board_background()
-                except Exception as e:
-                    print(f"[THEME BOARDS] Clear active background failed: {e}")
+            try:
+                handle_remove_board_background()
+            except Exception as e:
+                print(f"[THEME BOARDS] Clear active background failed: {e}")
 
         try:
             if target_path.exists() and target_path.is_file():
