@@ -1,4 +1,5 @@
 import io
+import math
 import os
 import platform
 import shutil
@@ -13,6 +14,92 @@ import chess.pgn
 IGNORED_SUFFIXES = {".nnue", ".txt", ".md", ".json", ".log", ".bin", ".pdb", ".py"}
 
 
+def _eval_to_win_percent(eval_pawns: float) -> float:
+    """Converts a pawn evaluation (clamped to +/-10.0) into a 0.0-100.0 win percentage."""
+    clamped_pawns = max(-10.0, min(10.0, float(eval_pawns)))
+    cp = clamped_pawns * 100.0
+    win_ratio = 1.0 / (1.0 + math.exp(-0.00368208 * cp))
+    return max(0.0, min(100.0, win_ratio * 100.0))
+
+
+def classify_standard_move_evaluation(
+    move_num: int,
+    is_white: bool,
+    eval_before: float,
+    eval_after: float,
+    white_streak: int = 0,
+    black_streak: int = 0,
+    board_before: chess.Board | None = None,
+    move: chess.Move | None = None,
+    profile: str = "lichess",
+):
+    """
+    Win-probability-based move classifier for Standard analysis only.
+    Maps win-chance drops to 'orange' (inaccuracy / mistake) and 'red' (blunder).
+    Returns: (tag, next_white_streak, next_black_streak, note)
+    """
+    w_streak = white_streak
+    b_streak = black_streak
+    note = ""
+
+    if move_num < 8:
+        return "default", w_streak, b_streak, note
+
+    win_before = _eval_to_win_percent(eval_before)
+    win_after = _eval_to_win_percent(eval_after)
+
+    if is_white:
+        win_loss = round(win_before - win_after, 2)
+    else:
+        win_loss = round(win_after - win_before, 2)
+
+    minor_trade_nuance = False
+    if board_before is not None and move is not None and board_before.is_capture(move):
+        moved_piece = board_before.piece_type_at(move.from_square)
+        captured_piece = board_before.piece_type_at(move.to_square)
+        if moved_piece == chess.BISHOP and captured_piece in (chess.KNIGHT, chess.BISHOP):
+            minor_trade_nuance = True
+            note = "bishop trade"
+
+    if str(profile).lower() == "chesscom":
+        blunder_threshold = 20.0
+        error_threshold = 8.0
+    else:
+        blunder_threshold = 18.0
+        error_threshold = 7.5
+
+    if win_loss >= blunder_threshold:
+        return "red", 0, 0, note
+    if win_loss >= error_threshold:
+        return "orange", 0, 0, note
+
+    if win_loss >= 2.0:
+        if is_white:
+            if b_streak > 0:
+                b_streak -= 1
+            else:
+                w_streak += 1
+            if minor_trade_nuance and win_loss >= 3.0 and w_streak < 3:
+                w_streak += 1
+            tag = "green" if w_streak >= 3 else "light_blue"
+        else:
+            if w_streak > 0:
+                w_streak -= 1
+            else:
+                b_streak += 1
+            if minor_trade_nuance and win_loss >= 3.0 and b_streak < 3:
+                b_streak += 1
+            tag = "green" if b_streak >= 3 else "light_blue"
+        return tag, w_streak, b_streak, note
+
+    if is_white and b_streak > 0:
+        b_streak -= 1
+    elif not is_white and w_streak > 0:
+        w_streak -= 1
+
+    return "default", w_streak, b_streak, note
+
+
 def classify_move_evaluation(
     move_num: int,
     is_white: bool,
@@ -22,13 +109,28 @@ def classify_move_evaluation(
     black_streak: int = 0,
     board_before: chess.Board | None = None,
     move: chess.Move | None = None,
+    mode: str = "review",
+    profile: str = "lichess",
 ):
     """
     Shared move evaluation classifier (session-only, never persisted).
-    Preserves numeric evaluations, applies opening leniency before move 8,
-    and maps to light_blue, green, orange, red, or default.
+    Uses win-probability drop ONLY when mode == 'standard'; keeps Review and
+    Candidates on the existing pawn-delta classification logic.
     Returns: (tag, next_white_streak, next_black_streak, note)
     """
+    if mode == "standard":
+        return classify_standard_move_evaluation(
+            move_num=move_num,
+            is_white=is_white,
+            eval_before=eval_before,
+            eval_after=eval_after,
+            white_streak=white_streak,
+            black_streak=black_streak,
+            board_before=board_before,
+            move=move,
+            profile=profile,
+        )
+
     w_streak = white_streak
     b_streak = black_streak
     note = ""
@@ -317,7 +419,12 @@ class ChessEngine:
                 except Exception:
                     pass
 
-                current_depth = 12
+                if mode == "standard":
+                    current_depth = 18
+                elif mode == "review":
+                    current_depth = 16
+                elif mode == "candidates":
+                    current_depth = 16
 
                 for i, move in enumerate(game.mainline_moves()):
                     if _cancelled():
@@ -333,7 +440,7 @@ class ChessEngine:
                     if move_num > end_move:
                         break
 
-                    if running_score is None:
+                    if mode == "standard" or running_score is None:
                         info_before = engine.analyse(board, chess.engine.Limit(depth=current_depth), multipv=1)
                         _, score_before = self._format_score(info_before[0]["score"])
                     else:
@@ -395,6 +502,7 @@ class ChessEngine:
                         black_streak=black_streak,
                         board_before=board_before_move,
                         move=move,
+                        mode=mode,
                     )
 
                     result = {
@@ -402,6 +510,7 @@ class ChessEngine:
                         "move_num": move_num,
                         "is_white": is_white,
                         "played_san": played_san,
+                        "eval_before": score_before,
                         "eval_after": score_after,
                         "eval_diff": eval_diff,
                         "tag": tag,
@@ -418,7 +527,7 @@ class ChessEngine:
 
                     if callback and not _cancelled():
                         callback(result)
-                        sys.stdout.flush()
+                    sys.stdout.flush()
 
         except Exception as e:
             if not _cancelled():
