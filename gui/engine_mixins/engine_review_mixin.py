@@ -62,7 +62,9 @@ class EngineReviewMixin:
 
         game_id = id(target_game)
         if hasattr(self, "analysis_cache") and game_id in self.analysis_cache:
-            self.analysis_rows = self.analysis_cache[game_id]
+            self.analysis_rows = {
+                k: dict(v) for k, v in self.analysis_cache[game_id].items()
+            }
             self._sync_analysis_selection()
             return
 
@@ -102,14 +104,20 @@ class EngineReviewMixin:
 
         game_id = id(game)
         if game_id in self.analysis_cache:
-            self.analysis_rows = self.analysis_cache[game_id]
+            self.analysis_rows = {
+                k: dict(v) for k, v in self.analysis_cache[game_id].items()
+            }
             self._sync_analysis_selection()
         else:
             self.analysis_rows = {}
             if hasattr(self, "analysis_textbox") and self.analysis_textbox:
                 box = self.analysis_textbox
                 target_box = getattr(box, "_textbox", getattr(box, "textbox", box))
-                self._safe_configure_textbox(box, state="normal", text_content="[Game loaded. Click Game Review to analyze full game.]\n")
+                self._safe_configure_textbox(
+                    box,
+                    state="normal",
+                    text_content="[Game loaded. Click Game Review to analyze full game.]\n",
+                )
                 target_box.configure(state="disabled")
 
     def jump_to_node(self, node):
@@ -150,7 +158,7 @@ class EngineReviewMixin:
                         moves_box.insert("end", f"{move_num}. {move_san} ", ("default", tag_name))
                     else:
                         moves_box.insert("end", f"{move_san} ", ("default", tag_name))
-                        move_num += 1
+                    move_num += 1
 
                     moves_box.tag_bind(tag_name, "<Button-1>", lambda e, n=next_node: self.jump_to_node(n))
                     moves_box.tag_config(tag_name, foreground=THEME.get("text_primary", ""))
@@ -160,10 +168,21 @@ class EngineReviewMixin:
         except Exception as e:
             print(f"DEBUG: Error parsing game moves -> {e}")
 
+    def _find_node_for_ply(self, game_obj, ply):
+        if not game_obj or not ply or ply < 1:
+            return None
+        curr_n = game_obj
+        for _ in range(ply):
+            if curr_n.variations:
+                curr_n = curr_n.variation(0)
+            else:
+                return None
+        return curr_n
+
     def _run_analysis_worker(self, target_game, mode="review"):
         self.analysis_rows = {}
 
-        if hasattr(self, '_current_analysis_worker') and self._current_analysis_worker:
+        if hasattr(self, "_current_analysis_worker") and self._current_analysis_worker:
             self._current_analysis_worker.cancel = True
 
         class WorkerThread(threading.Thread):
@@ -175,40 +194,22 @@ class EngineReviewMixin:
                 self.cancel = False
                 self.daemon = True
                 self.engine_client = None
-                self.last_eval = 0.0
-                self.white_streak = 0
-                self.black_streak = 0
 
             def run(self):
                 def stream_callback(res):
                     if self.cancel:
                         return
                     try:
+                        ply = res.get("ply")
                         move_num = res["move_num"]
                         is_white = res["is_white"]
                         curr_eval = res.get("eval_after", 0.0)
                         played_san = res["played_san"]
+                        tag_to_apply = res.get("tag", "default")
 
-                        steps = move_num * 2 - 1 if is_white else move_num * 2
-                        curr_n = self.game_obj
-                        parent_n = self.game_obj
-                        for _ in range(steps):
-                            if curr_n.variations:
-                                parent_n = curr_n
-                                curr_n = curr_n.variation(0)
-
-                        from core.chess_engine import classify_move_evaluation
-                        tag_to_apply, self.white_streak, self.black_streak, _ = classify_move_evaluation(
-                            move_num=move_num,
-                            is_white=is_white,
-                            eval_before=self.last_eval,
-                            eval_after=curr_eval,
-                            white_streak=self.white_streak,
-                            black_streak=self.black_streak,
-                            board_before=parent_n.board(),
-                            move=getattr(curr_n, "move", None),
-                        )
-                        self.last_eval = curr_eval
+                        if not ply:
+                            ply = move_num * 2 - 1 if is_white else move_num * 2
+                        curr_n = self._find_node_for_ply(self.game_obj, ply)
 
                         if move_num < 8 or tag_to_apply == "default":
                             move_display = played_san
@@ -217,9 +218,12 @@ class EngineReviewMixin:
 
                         if move_num not in self.outer.analysis_rows:
                             self.outer.analysis_rows[move_num] = {
-                                "white": "", "black": "",
-                                "white_tag": "default", "black_tag": "default",
-                                "white_node": None, "black_node": None,
+                                "white": "",
+                                "black": "",
+                                "white_tag": "default",
+                                "black_tag": "default",
+                                "white_node": None,
+                                "black_node": None,
                             }
 
                         if is_white:
@@ -247,7 +251,9 @@ class EngineReviewMixin:
                     if not self.cancel and self.analysis_mode == "review":
                         if not hasattr(self.outer, "analysis_cache"):
                             self.outer.analysis_cache = {}
-                        self.outer.analysis_cache[id(self.game_obj)] = self.outer.analysis_rows
+                        self.outer.analysis_cache[id(self.game_obj)] = {
+                            k: dict(v) for k, v in self.outer.analysis_rows.items()
+                        }
                 except Exception as e:
                     if not self.cancel:
                         print(f"[ENGINE WORKER CRASH] {e}")
@@ -271,9 +277,8 @@ class EngineReviewMixin:
                 "orange": THEME.get("eval_orange", ""),
                 "green": THEME.get("eval_green", ""),
                 "light_blue": THEME.get("eval_light_blue", ""),
-                "default": THEME.get("text_primary", "")
+                "default": THEME.get("text_primary", ""),
             }
-
 
             for tag_name, color in eval_tag_colors.items():
                 target_box.tag_config(tag_name, foreground=color)
@@ -281,7 +286,7 @@ class EngineReviewMixin:
             target_box.tag_config(
                 "active_tracker",
                 background=THEME.get("active_tracker_bg", ""),
-                foreground=THEME.get("active_tracker_fg", "")
+                foreground=THEME.get("active_tracker_fg", ""),
             )
 
             for move_num in sorted(self.analysis_rows.keys()):
@@ -295,13 +300,19 @@ class EngineReviewMixin:
                 if w_text:
                     w_tag_name = f"w_{move_num}_{id(w_node)}" if w_node else f"w_{move_num}"
                     is_active_white = (
-                        (hasattr(self, "current_node") and self.current_node == w_node) or
-                        (hasattr(self, "board_node") and self.board_node == w_node)
+                        (hasattr(self, "current_node") and self.current_node == w_node)
+                        or (hasattr(self, "board_node") and self.board_node == w_node)
                     )
-                    applied_tag = "active_tracker" if is_active_white else (w_tag if w_tag in eval_tag_colors else "default")
+                    applied_tag = (
+                        "active_tracker"
+                        if is_active_white
+                        else (w_tag if w_tag in eval_tag_colors else "default")
+                    )
                     target_box.insert("end", f"{w_text} ", (applied_tag, w_tag_name))
                     if w_node:
-                        target_box.tag_bind(w_tag_name, "<Button-1>", lambda e, n=w_node: self.jump_to_node(n))
+                        target_box.tag_bind(
+                            w_tag_name, "<Button-1>", lambda e, n=w_node: self.jump_to_node(n)
+                        )
                 else:
                     target_box.insert("end", "... ")
 
@@ -312,13 +323,19 @@ class EngineReviewMixin:
                 if b_text:
                     b_tag_name = f"b_{move_num}_{id(b_node)}" if b_node else f"b_{move_num}"
                     is_active_black = (
-                        (hasattr(self, "current_node") and self.current_node == b_node) or
-                        (hasattr(self, "board_node") and self.board_node == b_node)
+                        (hasattr(self, "current_node") and self.current_node == b_node)
+                        or (hasattr(self, "board_node") and self.board_node == b_node)
                     )
-                    applied_tag = "active_tracker" if is_active_black else (b_tag if b_tag in eval_tag_colors else "default")
+                    applied_tag = (
+                        "active_tracker"
+                        if is_active_black
+                        else (b_tag if b_tag in eval_tag_colors else "default")
+                    )
                     target_box.insert("end", f"{b_text}\n", (applied_tag, b_tag_name))
                     if b_node:
-                        target_box.tag_bind(b_tag_name, "<Button-1>", lambda e, n=b_node: self.jump_to_node(n))
+                        target_box.tag_bind(
+                            b_tag_name, "<Button-1>", lambda e, n=b_node: self.jump_to_node(n)
+                        )
                 else:
                     target_box.insert("end", "\n")
 

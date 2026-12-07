@@ -1,9 +1,12 @@
 import threading
 import chess.pgn
-from core.chess_engine import ChessEngine
+from core.chess_engine import ChessEngine, classify_move_evaluation
 from core.constants import THEME
 
+
 class EngineStandardMixin:
+    EVAL_PROFILE = "lichess"  # "lichess" or "chesscom"
+
     def trigger_engine_mode(self, mode_name):
         self.active_engine_mode = mode_name
 
@@ -57,7 +60,8 @@ class EngineStandardMixin:
             if move_num not in self.analysis_rows:
                 self.analysis_rows[move_num] = {
                     "white": "", "black": "",
-                    "white_tag": "default", "black_tag": "default"
+                    "white_tag": "default", "black_tag": "default",
+                    "white_node": None, "black_node": None,
                 }
 
             if is_white:
@@ -73,38 +77,61 @@ class EngineStandardMixin:
     def _run_analysis_worker(self, target_game, mode="standard"):
         self.analysis_rows = {}
 
-        if hasattr(self, '_current_analysis_worker') and self._current_analysis_worker:
+        if hasattr(self, "_current_analysis_worker") and self._current_analysis_worker:
             self._current_analysis_worker.cancel = True
 
+        profile = getattr(self, "EVAL_PROFILE", "lichess")
+
         class WorkerThread(threading.Thread):
-            def __init__(self, game_obj, outer, analysis_mode):
+            def __init__(self, game_obj, outer, analysis_mode, eval_profile):
                 super().__init__()
                 self.game_obj = game_obj
                 self.outer = outer
                 self.analysis_mode = analysis_mode
+                self.eval_profile = eval_profile
                 self.cancel = False
                 self.daemon = True
+                self.last_eval = 0.0
+                self.white_streak = 0
+                self.black_streak = 0
 
             def run(self):
                 def stream_callback(res):
                     if self.cancel:
                         return
 
-                    move_num = res['move_num']
-                    is_white = res['is_white']
-                    curr_eval = res['eval_after']
+                    move_num = res["move_num"]
+                    is_white = res["is_white"]
+                    curr_eval = res.get("eval_after", 0.0)
+                    eval_before = res.get("eval_before", self.last_eval)
+                    played_san = res["played_san"]
+                    board_before = res.get("board_before")
+                    move_obj = res.get("move")
 
-                    pv_line = res.get('pv_line', '')
+                    tag, self.white_streak, self.black_streak, _ = classify_move_evaluation(
+                        move_num=move_num,
+                        is_white=is_white,
+                        eval_before=eval_before,
+                        eval_after=curr_eval,
+                        white_streak=self.white_streak,
+                        black_streak=self.black_streak,
+                        board_before=board_before,
+                        move=move_obj,
+                        profile=self.eval_profile,
+                    )
+                    self.last_eval = curr_eval
+
+                    pv_line = res.get("pv_line", "")
                     eval_str = f" {curr_eval:+.1f}" if abs(curr_eval) >= 1.5 else ""
                     pv_str = f" [{pv_line}]" if pv_line and self.analysis_mode == "standard" else ""
 
-                    move_display = f"{res['played_san']}{eval_str}{pv_str}"
-                    tag = res.get('tag', 'default')
+                    move_display = f"{played_san}{eval_str}{pv_str}"
 
                     if move_num not in self.outer.analysis_rows:
                         self.outer.analysis_rows[move_num] = {
                             "white": "", "black": "",
-                            "white_tag": "default", "black_tag": "default"
+                            "white_tag": "default", "black_tag": "default",
+                            "white_node": None, "black_node": None,
                         }
 
                     if is_white:
@@ -117,7 +144,12 @@ class EngineStandardMixin:
                     self.outer.after(0, self.outer._sync_analysis_selection)
 
                 engine_worker = ChessEngine()
-                engine_worker.analyze_game(self.game_obj, mode=self.analysis_mode, callback=stream_callback)
+                engine_worker.analyze_game(
+                    self.game_obj,
+                    mode=self.analysis_mode,
+                    callback=stream_callback,
+                    worker_ref=self,
+                )
 
-        self._current_analysis_worker = WorkerThread(target_game, self, mode)
+        self._current_analysis_worker = WorkerThread(target_game, self, mode, profile)
         self._current_analysis_worker.start()
