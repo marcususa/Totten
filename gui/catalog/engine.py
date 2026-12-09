@@ -384,6 +384,7 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                         move_num = res["move_num"]
                         is_white = res["is_white"]
                         curr_eval = res.get("eval_after", 0.0)
+                        eval_before = res.get("eval_before", self.last_eval)
                         played_san = res["played_san"]
                         board_before_mv = res.get("board")
 
@@ -401,7 +402,7 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                         tag_to_apply, self.white_streak, self.black_streak, _ = classify_move_evaluation(
                             move_num=move_num,
                             is_white=is_white,
-                            eval_before=self.last_eval,
+                            eval_before=eval_before,
                             eval_after=curr_eval,
                             white_streak=self.white_streak,
                             black_streak=self.black_streak,
@@ -426,10 +427,18 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                             self.outer.analysis_rows[move_num]["white"] = move_display
                             self.outer.analysis_rows[move_num]["white_tag"] = tag_to_apply
                             self.outer.analysis_rows[move_num]["white_node"] = curr_n
+                            side_key = "white"
                         else:
                             self.outer.analysis_rows[move_num]["black"] = move_display
                             self.outer.analysis_rows[move_num]["black_tag"] = tag_to_apply
                             self.outer.analysis_rows[move_num]["black_node"] = curr_n
+                            side_key = "black"
+
+                        self.outer.analysis_rows[move_num][f"{side_key}_eval_before"] = eval_before
+                        self.outer.analysis_rows[move_num][f"{side_key}_eval_after"] = curr_eval
+                        self.outer.analysis_rows[move_num][f"{side_key}_best_move"] = res.get("best_move_san", "")
+                        self.outer.analysis_rows[move_num][f"{side_key}_pv_line"] = res.get("pv_line", "")
+                        self.outer.analysis_rows[move_num][f"{side_key}_notes_tag"] = res.get("tag", tag_to_apply)
 
                         self.outer.after(0, self.outer._sync_analysis_selection)
                     except Exception as ex:
