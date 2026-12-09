@@ -478,13 +478,6 @@ class ChessEngine:
                         break
 
                     pv_line = []
-                    if mode == "standard":
-                        info_before_pv = engine.analyse(board, chess.engine.Limit(depth=current_depth), multipv=1)
-                        if "pv" in info_before_pv[0]:
-                            temp_b = board.copy()
-                            for pv_move in info_before_pv[0]["pv"][:4]:
-                                pv_line.append(temp_b.san(pv_move))
-                                temp_b.push(pv_move)
 
                     board.push(move)
                     info_after = engine.analyse(board, chess.engine.Limit(depth=current_depth), multipv=1)
@@ -505,6 +498,26 @@ class ChessEngine:
                         mode=mode,
                     )
 
+                    if mode == "standard":
+                        best_info = info_before
+                    elif tag in ("orange", "red"):
+                        best_info = engine.analyse(
+                            board_before_move,
+                            chess.engine.Limit(depth=current_depth),
+                            multipv=1,
+                        )
+                    else:
+                        best_info = []
+
+                    best_move_san = ""
+                    if best_info and best_info[0].get("pv"):
+                        best_line_board = board_before_move.copy()
+                        for pv_move in best_info[0]["pv"][:4]:
+                            pv_line.append(best_line_board.san(pv_move))
+                            best_line_board.push(pv_move)
+                        if pv_line and pv_line[0] != played_san:
+                            best_move_san = pv_line[0]
+
                     result = {
                         "ply": ply,
                         "move_num": move_num,
@@ -522,6 +535,7 @@ class ChessEngine:
                         "candidates": candidates_data,
                         "recs": recs,
                         "top_alt_pv": top_alt_pv_san,
+                        "best_move_san": best_move_san,
                         "pv_line": " ".join(pv_line),
                         "mode": mode,
                         "board": board.copy(),
