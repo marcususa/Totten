@@ -33,13 +33,23 @@ class EngineReviewMixin:
             print(f"[TEXTBOX CONFIG ERROR] {e}")
 
     def trigger_engine_mode(self, mode_name):
-        self.active_engine_mode = mode_name
+        if hasattr(self, "clear_notes_active_state"):
+            self.clear_notes_active_state()
 
-        if hasattr(self, "btn_review") and self.btn_review:
+        self.active_engine_mode = mode_name
+        self._selected_mode_button = mode_name
+
+        if hasattr(self, "_update_analysis_buttons_state"):
             try:
-                self.btn_review.configure(bg=THEME.get("btn_hover", ""))
+                self._update_analysis_buttons_state()
             except Exception:
                 pass
+        elif hasattr(self, "btn_review") and self.btn_review:
+            try:
+                self.btn_review.configure(fg_color=THEME.get("btn_hover", ""))
+            except Exception:
+                pass
+
         if hasattr(self, "candidates_container"):
             try:
                 self.candidates_container.pack_forget()
@@ -52,13 +62,18 @@ class EngineReviewMixin:
                 pass
 
         if mode_name == "review":
-            if hasattr(self, "active_game") and self.active_game:
-                self.start_game_review(self.active_game)
+            target_game = getattr(self, "active_game", None) or getattr(self, "current_game", None)
+            if target_game:
+                self.active_game = target_game
+                self.start_game_review(target_game)
 
     def start_game_review(self, target_game):
         if not target_game:
             print("[ENGINE REVIEW] No target game provided for review.")
             return
+
+        if hasattr(self, "clear_notes_active_state"):
+            self.clear_notes_active_state()
 
         game_id = id(target_game)
         if hasattr(self, "analysis_cache") and game_id in self.analysis_cache:
@@ -66,6 +81,8 @@ class EngineReviewMixin:
                 k: dict(v) for k, v in self.analysis_cache[game_id].items()
             }
             self._sync_analysis_selection()
+            if hasattr(self, "on_analysis_mode_completed"):
+                self.on_analysis_mode_completed("review", target_game)
             return
 
         self._run_analysis_worker(target_game, mode="review")
@@ -98,6 +115,8 @@ class EngineReviewMixin:
         self.pgn_data_text.configure(state="disabled")
 
         self._load_plain_game_moves(game)
+        if hasattr(self, "reset_notes_mode_state"):
+            self.reset_notes_mode_state(game)
 
         if not hasattr(self, "analysis_cache"):
             self.analysis_cache = {}
@@ -158,7 +177,7 @@ class EngineReviewMixin:
                         moves_box.insert("end", f"{move_num}. {move_san} ", ("default", tag_name))
                     else:
                         moves_box.insert("end", f"{move_san} ", ("default", tag_name))
-                    move_num += 1
+                        move_num += 1
 
                     moves_box.tag_bind(tag_name, "<Button-1>", lambda e, n=next_node: self.jump_to_node(n))
                     moves_box.tag_config(tag_name, foreground=THEME.get("text_primary", ""))
@@ -180,10 +199,21 @@ class EngineReviewMixin:
         return curr_n
 
     def _run_analysis_worker(self, target_game, mode="review"):
+        if hasattr(self, "clear_notes_active_state"):
+            self.clear_notes_active_state()
+        if hasattr(self, "cancel_active_analysis_workers"):
+            self.cancel_active_analysis_workers()
+        if hasattr(self, "set_notes_enabled"):
+            self.set_notes_enabled(False)
+        if hasattr(self, "_apply_mode_button_visuals"):
+            self._apply_mode_button_visuals()
+
         self.analysis_rows = {}
 
         if hasattr(self, "_current_analysis_worker") and self._current_analysis_worker:
             self._current_analysis_worker.cancel = True
+
+        outer_mixin = self
 
         class WorkerThread(threading.Thread):
             def __init__(self, game_obj, outer, analysis_mode):
@@ -194,6 +224,13 @@ class EngineReviewMixin:
                 self.cancel = False
                 self.daemon = True
                 self.engine_client = None
+
+            def stop_engine(self):
+                if self.engine_client is not None:
+                    try:
+                        self.engine_client.stop_active_engine()
+                    except (AttributeError, RuntimeError, OSError):
+                        pass
 
             def run(self):
                 def stream_callback(res):
@@ -209,7 +246,7 @@ class EngineReviewMixin:
 
                         if not ply:
                             ply = move_num * 2 - 1 if is_white else move_num * 2
-                        curr_n = self._find_node_for_ply(self.game_obj, ply)
+                        curr_n = outer_mixin._find_node_for_ply(self.game_obj, ply)
 
                         if move_num < 8 or tag_to_apply == "default":
                             move_display = played_san
@@ -248,15 +285,24 @@ class EngineReviewMixin:
                         callback=stream_callback,
                         worker_ref=self,
                     )
-                    if not self.cancel and self.analysis_mode == "review":
+                    if not self.cancel and self.analysis_mode in ("review", "standard"):
                         if not hasattr(self.outer, "analysis_cache"):
                             self.outer.analysis_cache = {}
                         self.outer.analysis_cache[id(self.game_obj)] = {
                             k: dict(v) for k, v in self.outer.analysis_rows.items()
                         }
+                        if hasattr(self.outer, "on_analysis_mode_completed"):
+                            done_mode = self.analysis_mode
+                            done_game = self.game_obj
+                            self.outer.after(
+                                0,
+                                lambda m=done_mode, g=done_game: self.outer.on_analysis_mode_completed(m, g),
+                            )
                 except Exception as e:
                     if not self.cancel:
                         print(f"[ENGINE WORKER CRASH] {e}")
+                finally:
+                    self.stop_engine()
 
         self._current_analysis_worker = WorkerThread(target_game, self, mode)
         self._current_analysis_worker.start()

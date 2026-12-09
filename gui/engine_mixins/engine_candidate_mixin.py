@@ -7,7 +7,6 @@ from core.constants import THEME
 from core.db_backend import USE_DUCKDB, connect_db
 
 
-
 class CommentDBManager:
     """Embedded database manager handling DuckDB or SQLite3 storage for candidate comments."""
 
@@ -47,17 +46,17 @@ class CommentDBManager:
         comment_id = f"{position_id}_{move_id}_{hash(comment_text)}"
         with connect_db(self.db_path) as conn:
             conn.execute("""
-                INSERT OR REPLACE INTO position_records (position_id, fen) 
+                INSERT OR REPLACE INTO position_records (position_id, fen)
                 VALUES (?, ?)
             """, [position_id, fen])
 
             conn.execute("""
-                INSERT OR REPLACE INTO candidate_moves (move_id, position_id, candidate_move) 
+                INSERT OR REPLACE INTO candidate_moves (move_id, position_id, candidate_move)
                 VALUES (?, ?, ?)
             """, [move_id, position_id, candidate_move])
 
             conn.execute("""
-                INSERT OR REPLACE INTO candidate_comments (comment_id, position_id, move_id, comment_text) 
+                INSERT OR REPLACE INTO candidate_comments (comment_id, position_id, move_id, comment_text)
                 VALUES (?, ?, ?, ?)
             """, [comment_id, position_id, move_id, comment_text])
 
@@ -92,6 +91,50 @@ class EngineCandidateMixin:
 
         text_primary = THEME.get("text_primary", "")
         text_secondary = THEME.get("text_secondary", "")
+        target_box.tag_config("move_tag", foreground=text_primary)
+        target_box.tag_config("comment_tag", foreground=text_secondary)
+
+        inserted_chars = 0
+        sorted_moves = sorted(self.candidate_rows.keys())
+        for m_num in sorted_moves:
+            entry = self.candidate_rows[m_num]
+
+            w_move = entry.get("white_move", "")
+            w_alts = entry.get("white_alts", "")
+            w_node = entry.get("white_node")
+
+            b_move = entry.get("black_move", "")
+            b_alts = entry.get("black_alts", "")
+            b_node = entry.get("black_node")
+
+            if w_move:
+                w_tag_name = f"cw_{m_num}_{id(w_node)}" if w_node else f"cw_{m_num}"
+                target_box.insert("end", f"{w_move} ", (w_tag_name, "move_tag"))
+                inserted_chars += len(w_move) + 1
+                if w_node:
+                    target_box.tag_bind(
+                        w_tag_name,
+                        "<Button-1>",
+                        lambda e, n=w_node: self.jump_to_node(n)
+                    )
+                if w_alts:
+                    target_box.insert("end", f"{w_alts} ", ("comment_tag",))
+                    inserted_chars += len(w_alts) + 1
+
+            if b_move:
+                b_tag_name = f"cb_{m_num}_{id(b_node)}" if b_node else f"cb_{m_num}"
+                target_box.insert("end", f"{b_move} ", (b_tag_name, "move_tag"))
+                inserted_chars += len(b_move) + 1
+                if b_node:
+                    target_box.tag_bind(
+                        b_tag_name,
+                        "<Button-1>",
+                        lambda e, n=b_node: self.jump_to_node(n)
+                    )
+                if b_alts:
+                    target_box.insert("end", f"{b_alts} ", ("comment_tag",))
+                    inserted_chars += len(b_alts) + 1
+
         eval_red = THEME.get("eval_red", "")
         eval_orange = THEME.get("eval_orange", "")
         eval_green = THEME.get("eval_green", "")
@@ -135,21 +178,30 @@ class EngineCandidateMixin:
                     pass
 
     def trigger_engine_mode(self, mode_name):
+        if hasattr(self, "clear_notes_active_state"):
+            self.clear_notes_active_state()
+
         self.active_engine_mode = mode_name
+        self._selected_mode_button = mode_name
 
         if getattr(self, "_engine_running", False) and hasattr(self, "stop_raw_engine_analysis"):
             try:
                 self.stop_raw_engine_analysis()
             except Exception:
                 pass
-        self._engine_running = False
+            self._engine_running = False
         if hasattr(self, "update_engine_display"):
             try:
                 self.update_engine_display("")
             except Exception:
                 pass
 
-        if hasattr(self, "btn_candidates") and self.btn_candidates:
+        if hasattr(self, "_update_analysis_buttons_state"):
+            try:
+                self._update_analysis_buttons_state()
+            except Exception:
+                pass
+        elif hasattr(self, "btn_candidates") and self.btn_candidates:
             try:
                 self.btn_candidates.configure(fg_color=THEME.get("btn_hover", ""))
             except Exception:
@@ -215,6 +267,9 @@ class EngineCandidateMixin:
 
     def trigger_engine_chunk(self, chunk_size):
         """Handles chunk buttons (+10, +20, +30) continuing from the last evaluated chunk end."""
+        if hasattr(self, "clear_notes_active_state"):
+            self.clear_notes_active_state()
+
         self.active_engine_mode = "candidates"
         self._selected_mode_button = "candidates"
 
@@ -252,6 +307,8 @@ class EngineCandidateMixin:
 
     def load_candidate_extension(self, chunk_size):
         """Alias expected by catalog_init_mixin.py buttons to extend analysis chunks."""
+        if hasattr(self, "clear_notes_active_state"):
+            self.clear_notes_active_state()
         self.trigger_engine_chunk(chunk_size)
 
     def toggle_game(self, event):
@@ -320,16 +377,19 @@ class EngineCandidateMixin:
         self._sync_candidate_selection()
 
     def start_candidates_analysis(self, target_game=None, start_move=1, max_chunk=15):
+        if hasattr(self, "clear_notes_active_state"):
+            self.clear_notes_active_state()
+
         if not target_game:
             target_game = (
                 getattr(self, "current_game", None)
                 or getattr(self, "active_game", None)
                 or getattr(self, "root_game_node", None)
             )
-            if not target_game and hasattr(self, "pgn_tree") and hasattr(self, "preview_lookup"):
-                sel = self.pgn_tree.selection()
-                if sel:
-                    target_game = self.preview_lookup.get(sel[0])
+        if not target_game and hasattr(self, "pgn_tree") and hasattr(self, "preview_lookup"):
+            sel = self.pgn_tree.selection()
+            if sel:
+                target_game = self.preview_lookup.get(sel[0])
 
         if not target_game:
             print("[CANDIDATE ERROR] No active game available to analyze. Please select a game from the list first.")
@@ -354,138 +414,138 @@ class EngineCandidateMixin:
                     except Exception:
                         pass
 
-        end_move = min(start_move + max_chunk - 1, getattr(self, "_full_game_move_count", 200))
-        print(f"[CANDIDATE CHUNK] Starting evaluation for moves {start_move} to {end_move}...")
-        sys.stdout.flush()
+            end_move = min(start_move + max_chunk - 1, getattr(self, "_full_game_move_count", 200))
+            print(f"[CANDIDATE CHUNK] Starting evaluation for moves {start_move} to {end_move}...")
+            sys.stdout.flush()
 
-        class ChunkedCandidateWorker(threading.Thread):
-            def __init__(self, game_obj, outer, s_move, e_move):
-                super().__init__()
-                self.game_obj = game_obj
-                self.outer = outer
-                self.start_m = s_move
-                self.end_m = e_move
-                self.cancel = False
-                self.daemon = True
+            class ChunkedCandidateWorker(threading.Thread):
+                def __init__(self, game_obj, outer, s_move, e_move):
+                    super().__init__()
+                    self.game_obj = game_obj
+                    self.outer = outer
+                    self.start_m = s_move
+                    self.end_m = e_move
+                    self.cancel = False
+                    self.daemon = True
 
-            def run(self):
-                def stream_callback(res):
-                    if self.cancel:
-                        return
-
-                    try:
-                        move_num = res["move_num"]
-                        print(
-                            f"[STREAM CALLBACK] Received move_num={move_num}, is_white={res.get('is_white')}, eval_diff={res.get('eval_diff')}")
-                        sys.stdout.flush()
-
-                        if not (self.start_m <= move_num <= self.end_m):
+                def run(self):
+                    def stream_callback(res):
+                        if self.cancel:
                             return
 
-                        is_white = res["is_white"]
-                        played_san = res["played_san"]
-                        tag = res.get("tag", "default")
-                        recs = res.get("recs", [])
-                        top_alt_pv = res.get("top_alt_pv", [])
-                        node_obj = res.get("node")
+                        try:
+                            move_num = res["move_num"]
+                            print(
+                                f"[STREAM CALLBACK] Received move_num={move_num}, is_white={res.get('is_white')}, eval_diff={res.get('eval_diff')}")
+                            sys.stdout.flush()
 
-                        eval_diff = res.get("eval_diff", res.get("diff", res.get("score_diff", 0.0)))
-                        if abs(eval_diff) > 10:
-                            eval_diff = eval_diff / 100.0
-                        if eval_diff > 0:
-                            eval_diff = -eval_diff
+                            if not (self.start_m <= move_num <= self.end_m):
+                                return
 
-                        filtered_candidates = []
-                        if move_num <= 7:
-                            if eval_diff <= -3.0:
-                                filtered_candidates = [c for c in recs if c != played_san][:3]
-                            elif eval_diff <= -1.0:
-                                filtered_candidates = [c for c in recs if c != played_san][:1]
-                        elif 8 <= move_num <= 15:
-                            if eval_diff <= -3.0:
-                                filtered_candidates = [c for c in recs if c != played_san][:3]
-                            elif eval_diff <= -0.6:
-                                filtered_candidates = [c for c in recs if c != played_san][:1]
-                        else:
-                            if eval_diff <= -3.0:
-                                filtered_candidates = [c for c in recs if c != played_san][:3]
-                            elif eval_diff <= -0.4:
-                                filtered_candidates = [c for c in recs if c != played_san][:2]
+                            is_white = res["is_white"]
+                            played_san = res["played_san"]
+                            tag = res.get("tag", "default")
+                            recs = res.get("recs", [])
+                            top_alt_pv = res.get("top_alt_pv", [])
+                            node_obj = res.get("node")
+
+                            eval_diff = res.get("eval_diff", res.get("diff", res.get("score_diff", 0.0)))
+                            if abs(eval_diff) > 10:
+                                eval_diff = eval_diff / 100.0
+                            if eval_diff > 0:
+                                eval_diff = -eval_diff
+
+                            filtered_candidates = []
+                            if move_num <= 7:
+                                if eval_diff <= -3.0:
+                                    filtered_candidates = [c for c in recs if c != played_san][:3]
+                                elif eval_diff <= -1.0:
+                                    filtered_candidates = [c for c in recs if c != played_san][:1]
+                            elif 8 <= move_num <= 15:
+                                if eval_diff <= -3.0:
+                                    filtered_candidates = [c for c in recs if c != played_san][:3]
+                                elif eval_diff <= -0.6:
+                                    filtered_candidates = [c for c in recs if c != played_san][:1]
                             else:
-                                filtered_candidates = [c for c in recs if c != played_san][:1]
+                                if eval_diff <= -3.0:
+                                    filtered_candidates = [c for c in recs if c != played_san][:3]
+                                elif eval_diff <= -0.4:
+                                    filtered_candidates = [c for c in recs if c != played_san][:2]
+                                else:
+                                    filtered_candidates = [c for c in recs if c != played_san][:1]
 
-                        alts_str = ", ".join(filtered_candidates)
-                        rec_block = f" {{{alts_str}}}" if alts_str else ""
+                            alts_str = ", ".join(filtered_candidates)
+                            rec_block = f" {{{alts_str}}}" if alts_str else ""
 
-                        if not hasattr(self.outer, "candidate_rows") or self.outer.candidate_rows is None:
-                            self.outer.candidate_rows = {}
+                            if not hasattr(self.outer, "candidate_rows") or self.outer.candidate_rows is None:
+                                self.outer.candidate_rows = {}
 
-                        if move_num not in self.outer.candidate_rows:
-                            self.outer.candidate_rows[move_num] = {
-                                "white_move": "", "white_alts": "", "white_tag": "default", "white_node": None,
-                                "black_move": "", "black_alts": "", "black_tag": "default", "black_node": None
-                            }
+                            if move_num not in self.outer.candidate_rows:
+                                self.outer.candidate_rows[move_num] = {
+                                    "white_move": "", "white_alts": "", "white_tag": "default", "white_node": None,
+                                    "black_move": "", "black_alts": "", "black_tag": "default", "black_node": None
+                                }
 
-                        if is_white and not self.outer.candidate_rows[move_num]["white_move"]:
-                            self.outer.candidate_rows[move_num]["white_move"] = f"{move_num}. {played_san}"
-                            self.outer.candidate_rows[move_num]["white_node"] = node_obj
-                        elif not is_white and not self.outer.candidate_rows[move_num]["black_move"]:
-                            self.outer.candidate_rows[move_num]["black_move"] = f"{played_san}"
-                            self.outer.candidate_rows[move_num]["black_node"] = node_obj
+                            if is_white and not self.outer.candidate_rows[move_num]["white_move"]:
+                                self.outer.candidate_rows[move_num]["white_move"] = f"{move_num}. {played_san}"
+                                self.outer.candidate_rows[move_num]["white_node"] = node_obj
+                            elif not is_white and not self.outer.candidate_rows[move_num]["black_move"]:
+                                self.outer.candidate_rows[move_num]["black_move"] = f"{played_san}"
+                                self.outer.candidate_rows[move_num]["black_node"] = node_obj
 
-                        if move_num <= 7:
-                            detailed_block = rec_block
-                        else:
-                            pv_str = " ".join(top_alt_pv) if (top_alt_pv and eval_diff <= -2.5) else ""
-                            comment_parts = []
-                            if alts_str:
-                                comment_parts.append(alts_str)
-                            if pv_str:
-                                comment_parts.append(f"Line: {pv_str}")
-                            detailed_block = f" {{ {' | '.join(comment_parts)} }}" if comment_parts else ""
+                            if move_num <= 7:
+                                detailed_block = rec_block
+                            else:
+                                pv_str = " ".join(top_alt_pv) if (top_alt_pv and eval_diff <= -2.5) else ""
+                                comment_parts = []
+                                if alts_str:
+                                    comment_parts.append(alts_str)
+                                if pv_str:
+                                    comment_parts.append(f"Line: {pv_str}")
+                                detailed_block = f" {{ {' | '.join(comment_parts)} }}" if comment_parts else ""
 
-                        if is_white:
-                            self.outer.candidate_rows[move_num]["white_alts"] = detailed_block
-                            self.outer.candidate_rows[move_num]["white_tag"] = tag
-                        else:
-                            self.outer.candidate_rows[move_num]["black_alts"] = detailed_block
-                            self.outer.candidate_rows[move_num]["black_tag"] = tag
+                            if is_white:
+                                self.outer.candidate_rows[move_num]["white_alts"] = detailed_block
+                                self.outer.candidate_rows[move_num]["white_tag"] = tag
+                            else:
+                                self.outer.candidate_rows[move_num]["black_alts"] = detailed_block
+                                self.outer.candidate_rows[move_num]["black_tag"] = tag
 
-                        print(f"[STREAM CALLBACK] Scheduling UI sync for move {move_num}...")
+                            print(f"[STREAM CALLBACK] Scheduling UI sync for move {move_num}...")
+                            sys.stdout.flush()
+                            self.outer.after(0, self.outer._sync_candidate_selection)
+
+                        except Exception as ex:
+                            print(f"[CANDIDATE STREAM ERROR] {ex}")
+                            sys.stdout.flush()
+                            traceback.print_exc()
+
+                    try:
+                        print("[CANDIDATE WORKER] Instantiating ChessEngine...")
                         sys.stdout.flush()
-                        self.outer.after(0, self.outer._sync_candidate_selection)
+                        engine_worker = ChessEngine()
+                        print(f"[CANDIDATE WORKER] Calling analyze_game for range {self.start_m}-{self.end_m}...")
+                        sys.stdout.flush()
 
-                    except Exception as ex:
-                        print(f"[CANDIDATE STREAM ERROR] {ex}")
+                        engine_worker.analyze_game(
+                            self.game_obj,
+                            mode="candidates",
+                            callback=stream_callback,
+                            start_move=self.start_m,
+                            end_move=self.end_m
+                        )
+                        print("[CANDIDATE WORKER] analyze_game execution completed.")
+                        sys.stdout.flush()
+                        if not self.cancel:
+                            self.outer.after(0, self.outer._reset_candidates_button_visual)
+
+                    except Exception as e:
+                        print(f"[CANDIDATE WORKER CRASH]: {e}")
                         sys.stdout.flush()
                         traceback.print_exc()
 
-                try:
-                    print("[CANDIDATE WORKER] Instantiating ChessEngine...")
-                    sys.stdout.flush()
-                    engine_worker = ChessEngine()
-                    print(f"[CANDIDATE WORKER] Calling analyze_game for range {self.start_m}-{self.end_m}...")
-                    sys.stdout.flush()
-
-                    engine_worker.analyze_game(
-                        self.game_obj,
-                        mode="candidates",
-                        callback=stream_callback,
-                        start_move=self.start_m,
-                        end_move=self.end_m
-                    )
-                    print("[CANDIDATE WORKER] analyze_game execution completed.")
-                    sys.stdout.flush()
-                    if not self.cancel:
-                        self.outer.after(0, self.outer._reset_candidates_button_visual)
-
-                except Exception as e:
-                    print(f"[CANDIDATE WORKER CRASH]: {e}")
-                    sys.stdout.flush()
-                    traceback.print_exc()
-
-        self._current_candidate_worker = ChunkedCandidateWorker(target_game, self, start_move, end_move)
-        self._current_candidate_worker.start()
+            self._current_candidate_worker = ChunkedCandidateWorker(target_game, self, start_move, end_move)
+            self._current_candidate_worker.start()
 
     def jump_to_node(self, node):
         """Handles node jumps and triggers the next evaluation chunk if navigating past the current window."""
@@ -514,7 +574,7 @@ class EngineCandidateMixin:
                 self.stop_raw_engine_analysis()
             except Exception:
                 pass
-        self._engine_running = False
+            self._engine_running = False
 
         box = getattr(self, "pv_textbox", None) or getattr(self, "_cached_analysis_box", None)
         if not box:
