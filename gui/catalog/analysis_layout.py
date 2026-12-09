@@ -31,7 +31,7 @@ class AnalysisLayoutMixin:
     def _handle_keypress(self, event=None):
         if event and event.keysym in ("f", "F"):
             self.on_flip_board()
-            return "break"
+        return "break"
 
     def _handle_left(self, event=None):
         if hasattr(self, "on_prev_move") and callable(self.on_prev_move):
@@ -39,7 +39,7 @@ class AnalysisLayoutMixin:
                 self.on_prev_move(event)
             except TypeError:
                 self.on_prev_move()
-            return "break"
+        return "break"
 
     def _handle_right(self, event=None):
         if hasattr(self, "on_next_move") and callable(self.on_next_move):
@@ -47,7 +47,7 @@ class AnalysisLayoutMixin:
                 self.on_next_move(event)
             except TypeError:
                 self.on_next_move()
-            return "break"
+        return "break"
 
     def _handle_up(self, event=None):
         if hasattr(self, "on_first_move") and callable(self.on_first_move):
@@ -55,7 +55,7 @@ class AnalysisLayoutMixin:
                 self.on_first_move(event)
             except TypeError:
                 self.on_first_move()
-            return "break"
+        return "break"
 
     def _handle_down(self, event=None):
         if hasattr(self, "on_last_move") and callable(self.on_last_move):
@@ -63,7 +63,7 @@ class AnalysisLayoutMixin:
                 self.on_last_move(event)
             except TypeError:
                 self.on_last_move()
-            return "break"
+        return "break"
 
     def _bind_keys(self, event=None):
         top = self.winfo_toplevel()
@@ -213,16 +213,22 @@ class AnalysisLayoutMixin:
                     current_selected = getattr(self, "active_engine_mode", getattr(self, "_selected_mode_button", None))
                     is_selected = (current_selected == mode_key)
                     btn = ctk.CTkButton(
-                        frm, text=text, width=80, height=btn_height, corner_radius=btn_corner,
+                        frm, text=text, width=72, height=btn_height, corner_radius=btn_corner,
                         border_width=0, fg_color=btn_hover if is_selected else btn_initial,
                         hover_color=btn_hover, text_color=text_color, font=btn_font,
-                        command=lambda m=mode_key: set_analysis_mode(m)
+                        command=(
+                            self.activate_notes_mode
+                            if mode_key == "notes" and hasattr(self, "activate_notes_mode")
+                            else lambda m=mode_key: set_analysis_mode(m)
+                        )
                     )
                     btn.bind("<Enter>", lambda e, b=btn, m=mode_key, f=frm: on_btn_enter(b, m, f))
                     btn.bind("<Leave>", lambda e, b=btn, m=mode_key, f=frm: on_btn_leave(b, m, f))
 
                     if mode_key == "review":
                         self.btn_review, self.frame_review = btn, frm
+                    elif mode_key == "notes":
+                        self.btn_notes, self.frame_notes = btn, frm
                     elif mode_key == "candidates":
                         self.btn_candidates, self.frame_candidates = btn, frm
                     elif mode_key == "standard":
@@ -232,8 +238,9 @@ class AnalysisLayoutMixin:
                 return btn
 
             create_compact_mode_button("Engine", is_action=True)
-            create_compact_mode_button("Review", mode_key="review")
             create_compact_mode_button("Standard", mode_key="standard")
+            create_compact_mode_button("Review", mode_key="review")
+            create_compact_mode_button("Notes", mode_key="notes")
 
             divider_lbl = ctk.CTkLabel(
                 self.row_analysis_btns,
@@ -244,10 +251,13 @@ class AnalysisLayoutMixin:
                 font=btn_font,
             )
             divider_lbl.pack(side="left", padx=2, pady=0)
+            self.analysis_mode_divider = divider_lbl
 
             create_compact_mode_button("Candidates", mode_key="candidates")
 
         init_buttons_ui()
+        if hasattr(self, "set_notes_enabled"):
+            self.set_notes_enabled(getattr(self, "_notes_enabled", False))
 
         self.chunk_btn_frame = ctk.CTkFrame(self.engine_results_header_frame, fg_color="transparent")
         self.chunk_btn_frame.pack(side="left", padx=(8, 0))
@@ -471,7 +481,7 @@ class AnalysisLayoutMixin:
             fg_color="transparent",
             corner_radius=6,
             border_width=1,
-            border_color=THEME.get("border_ring", THEME.get("bg_surface")),
+            border_color=THEME.get("border_ring", THEME["bg_surface"]),
         )
         self.frame_two_move_search.pack(side="left", padx=0)
 

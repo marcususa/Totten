@@ -5,9 +5,10 @@ from core.constants import THEME
 from ..engine_mixins.engine_review_mixin import EngineReviewMixin
 from ..engine_mixins.engine_candidate_mixin import EngineCandidateMixin
 from ..engine_mixins.engine_standard_mixin import EngineStandardMixin
+from ..engine_mixins.engine_notes_mixin import EngineNotesMixin
 
 
-class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandardMixin):
+class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandardMixin, EngineNotesMixin):
     """
     Manages background analysis workers, live raw engine evaluation,
     visual PV formatting, and mode routing for Catalog Analysis.
@@ -330,7 +331,7 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                     worker.engine_client.stop_active_engine()
                 except Exception:
                     pass
-        self._current_raw_engine_worker = None
+            self._current_raw_engine_worker = None
 
         self._engine_running = False
         for btn_name in ("btn_engine_action", "btn_engines"):
@@ -345,6 +346,11 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
         self._run_analysis_worker(target_game, mode="review")
 
     def _run_analysis_worker(self, target_game, mode="review"):
+        if hasattr(self, "set_notes_enabled"):
+            self.set_notes_enabled(False)
+        if hasattr(self, "_apply_mode_button_visuals"):
+            self._apply_mode_button_visuals()
+
         self.analysis_rows = {}
 
         prev_worker = getattr(self, "_current_analysis_worker", None)
@@ -438,6 +444,23 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                         callback=stream_callback,
                         worker_ref=self,
                     )
+                    if not self.cancel and self.analysis_mode in ("review", "standard"):
+                        analysis_cache = getattr(self.outer, "analysis_cache", None)
+                        if analysis_cache is None:
+                            analysis_cache = {}
+                            self.outer.analysis_cache = analysis_cache
+                        analysis_cache[id(self.game_obj)] = {
+                            key: dict(row) for key, row in self.outer.analysis_rows.items()
+                        }
+                        if hasattr(self.outer, "on_analysis_mode_completed"):
+                            completed_mode = self.analysis_mode
+                            completed_game = self.game_obj
+                            self.outer.after(
+                                0,
+                                lambda mode=completed_mode, game=completed_game: self.outer.on_analysis_mode_completed(
+                                    mode, game
+                                ),
+                            )
                 except Exception as e:
                     if not self.cancel:
                         print(f"[ENGINE WORKER CRASH] Mode {self.analysis_mode} failed: {e}")
@@ -503,11 +526,11 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                     target_box.insert("end", f"{w_text} ", tuple(tags))
                     if w_node:
                         target_box.tag_bind(w_tag_name, "<Button-1>", lambda e, n=w_node: self.jump_to_node(n))
-                else:
-                    target_box.insert("end", "... ")
+                    else:
+                        target_box.insert("end", "... ")
 
-                if w_alts:
-                    target_box.insert("end", f"{w_alts} ", ("comment_tag",))
+                    if w_alts:
+                        target_box.insert("end", f"{w_alts} ", ("comment_tag",))
 
                 b_text = row.get("black", "")
                 b_tag = row.get("black_tag", "default")
@@ -525,8 +548,8 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                     if b_node:
                         target_box.tag_bind(b_tag_name, "<Button-1>", lambda e, n=b_node: self.jump_to_node(n))
 
-                if b_alts:
-                    target_box.insert("end", f"{b_alts} ", ("comment_tag",))
+                    if b_alts:
+                        target_box.insert("end", f"{b_alts} ", ("comment_tag",))
 
                 target_box.insert("end", " ")
 
@@ -537,7 +560,7 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                         if ranges:
                             target_box.tag_add("active_tracker", ranges[0], ranges[1])
                             target_box.see(ranges[0])
-                            break
+                        break
         finally:
             try:
                 target_box.configure(state="disabled")
@@ -550,6 +573,7 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
 
         mode_buttons = {
             "review": ("btn_review", "btn_review_mode"),
+            "notes": ("btn_notes", "btn_review_notes"),
             "candidates": ("btn_candidates", "btn_candidate_moves"),
             "standard": ("btn_standard", "btn_standard_mode", "btn_engines"),
         }
@@ -570,6 +594,7 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
 
         for frame_attr, m_key in (
             ("frame_review", "review"),
+            ("frame_notes", "notes"),
             ("frame_candidates", "candidates"),
             ("frame_standard", "standard"),
         ):
@@ -582,6 +607,11 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
 
         if mode == "review":
             EngineReviewMixin.trigger_engine_mode(self, "review")
+        elif mode == "notes":
+            if getattr(self, "_engine_running", False) and hasattr(self, "stop_raw_engine_analysis"):
+                self.stop_raw_engine_analysis()
+            self.update_engine_display("")
+            EngineNotesMixin.trigger_engine_mode(self, "notes")
         elif mode == "candidates":
             if getattr(self, "_engine_running", False) and hasattr(self, "stop_raw_engine_analysis"):
                 self.stop_raw_engine_analysis()

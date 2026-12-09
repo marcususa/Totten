@@ -169,6 +169,13 @@ class CatalogAnalysis(
                         command=lambda: self.trigger_engine_mode("review"),
                         hover_color=THEME["btn_hover"]
                     )
+            for btn_name in ("btn_notes", "btn_review_notes"):
+                btn = getattr(self, btn_name, None)
+                if btn is not None:
+                    btn.configure(
+                        command=self.activate_notes_mode,
+                        hover_color=THEME["btn_hover"],
+                    )
 
             for btn_name in ("btn_candidates", "btn_candidate_moves"):
                 btn = getattr(self, btn_name, None)

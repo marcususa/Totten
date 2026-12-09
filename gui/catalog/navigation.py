@@ -2,6 +2,7 @@ from core.constants import THEME
 from gui.engine_mixins.engine_review_mixin import EngineReviewMixin
 from gui.engine_mixins.engine_candidate_mixin import EngineCandidateMixin
 from gui.engine_mixins.engine_standard_mixin import EngineStandardMixin
+from ..engine_mixins.engine_notes_mixin import EngineNotesMixin
 
 
 class CatalogNavigationMixin:
@@ -86,8 +87,9 @@ class CatalogNavigationMixin:
 
         mode_buttons = {
             "review": ("btn_review", "btn_review_mode"),
+            "notes": ("btn_notes", "btn_review_notes"),
             "candidates": ("btn_candidates", "btn_candidate_moves"),
-            "standard": ("btn_standard", "btn_standard_mode", "btn_engines")
+            "standard": ("btn_standard", "btn_standard_mode", "btn_engines"),
         }
 
         for m, btn_names in mode_buttons.items():
@@ -107,9 +109,13 @@ class CatalogNavigationMixin:
             self.frame_candidates.configure(border_width=0 if mode == "candidates" else 1)
         if hasattr(self, "frame_standard") and self.frame_standard:
             self.frame_standard.configure(border_width=0 if mode == "standard" else 1)
+        if hasattr(self, "frame_notes") and self.frame_notes:
+            self.frame_notes.configure(border_width=0 if mode == "notes" else 1)
 
         if mode == "review":
             EngineReviewMixin.trigger_engine_mode(self, "review")
+        elif mode == "notes":
+            EngineNotesMixin.trigger_engine_mode(self, "notes")
         elif mode == "candidates":
             if getattr(self, "_engine_running", False) and hasattr(self, "stop_raw_engine_analysis"):
                 self.stop_raw_engine_analysis()
