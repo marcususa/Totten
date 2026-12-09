@@ -513,6 +513,8 @@ class ChessEngine:
                         "eval_before": score_before,
                         "eval_after": score_after,
                         "eval_diff": eval_diff,
+                        "board_before": board_before_move,
+                        "move": move,
                         "tag": tag,
                         "note": note,
                         "white_streak": white_streak,

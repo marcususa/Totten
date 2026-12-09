@@ -51,6 +51,9 @@ class AnalysisPanelMixin:
         self.board_node = game_node
         self._last_tracked_node = None
 
+        if hasattr(self, "reset_notes_mode_state"):
+            self.reset_notes_mode_state(game_node)
+
         self.analysis_rows = {}
 
         if game_node:
