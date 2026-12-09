@@ -150,6 +150,8 @@ class NotesWorker(threading.Thread):
                         review_tag=review_tag,
                         eval_before=eval_before,
                         eval_after=curr_eval,
+                        best_move_san=res.get("best_move_san", ""),
+                        pv_line=res.get("pv_line", ""),
                     )
                 else:
                     note_text = ""
@@ -574,11 +576,7 @@ class EngineNotesMixin:
 
     @staticmethod
     def _detect_pin_or_skewer(board_after, mover_color, target_sq):
-        """
-        Checks rays from a non-pawn piece at target_sq (ignoring pawns).
-        - Pin: front non-pawn piece has lower value than rear non-pawn piece behind it.
-        - Skewer: front non-pawn piece has higher value than rear non-pawn piece behind it.
-        """
+        """Finds pins and significant skewers along unobstructed slider rays."""
         piece = board_after.piece_at(target_sq)
         if not piece or piece.piece_type not in SLIDING_PIECES:
             return None
@@ -607,7 +605,8 @@ class EngineNotesMixin:
                 occupant = board_after.piece_at(sq)
                 if occupant is not None:
                     if occupant.color != enemy_color:
-                        non_pawn_enemies = []
+                        break
+                    if occupant.piece_type == chess.PAWN:
                         break
                     if occupant.piece_type in NON_PAWN_TYPES:
                         non_pawn_enemies.append(occupant)
@@ -621,7 +620,11 @@ class EngineNotesMixin:
                 rear_val = PIECE_VALUES.get(non_pawn_enemies[1].piece_type, 0)
                 if front_val < rear_val:
                     found_pin = True
-                elif front_val > rear_val:
+                elif (
+                    non_pawn_enemies[0].piece_type == chess.KING
+                    and board_after.is_check()
+                    and rear_val - PIECE_VALUES.get(piece.piece_type, 0) >= 3
+                ):
                     found_skewer = True
 
         if found_skewer:
@@ -642,12 +645,8 @@ class EngineNotesMixin:
         return delta >= 0.75
 
     @staticmethod
-    def _find_alternative_captures_and_threats(board_before, move, mover_color):
-        """
-        Identifies legal captures available in board_before (other than the played move)
-        that do not lose material on paper (captured_value >= mover_value), and threats/attacks
-        created on the resulting position.
-        """
+    def _find_alternative_captures(board_before, move):
+        """Finds legal alternative captures that do not lose material on paper."""
         alt_captures = []
         for legal_mv in board_before.legal_moves:
             if legal_mv == move:
@@ -663,18 +662,28 @@ class EngineNotesMixin:
                     cap_label = PIECE_NAMES.get(cap_type, "piece")
                     alt_captures.append(f"{board_before.san(legal_mv)} (takes {cap_label})")
 
-        board_after = board_before.copy()
-        board_after.push(move)
+        return alt_captures[:2]
 
-        threats = []
-        enemy_color = not mover_color
-        for sq in chess.SQUARES:
-            target_piece = board_after.piece_at(sq)
-            if target_piece and target_piece.color == enemy_color and target_piece.piece_type in NON_PAWN_TYPES:
-                if board_after.is_attacked_by(mover_color, sq):
-                    threats.append(f"attacks {PIECE_NAMES.get(target_piece.piece_type, 'piece')} on {chess.square_name(sq)}")
+    @staticmethod
+    def _find_principal_opponent_reply(board_before, best_move, pv_line):
+        """Returns the opponent's reply from the principal line after the best move."""
+        if not best_move or not pv_line:
+            return ""
 
-        return alt_captures[:2], threats[:2]
+        pv_moves = pv_line.split()
+        if len(pv_moves) < 2:
+            return ""
+
+        pv_board = board_before.copy()
+        try:
+            pv_best_move = pv_board.parse_san(pv_moves[0])
+            if pv_best_move != best_move:
+                return ""
+            pv_board.push(pv_best_move)
+            opponent_reply = pv_board.parse_san(pv_moves[1])
+            return pv_board.san(opponent_reply)
+        except ValueError:
+            return ""
 
     @staticmethod
     def _extract_eval_from_display(display_str):
@@ -692,7 +701,16 @@ class EngineNotesMixin:
                 return None
         return None
 
-    def _build_principle_note(self, board_before, move, review_tag="orange", eval_before=None, eval_after=None):
+    def _build_principle_note(
+        self,
+        board_before,
+        move,
+        review_tag="orange",
+        eval_before=None,
+        eval_after=None,
+        best_move_san="",
+        pv_line="",
+    ):
         """Builds a chess-principle explanation inside {} brackets."""
         if board_before is None or move is None:
             return ""
@@ -701,19 +719,43 @@ class EngineNotesMixin:
         if mover is None:
             return ""
 
-        severity = "Blunder" if review_tag == "red" else "Mistake"
         mover_color = mover.color
         mover_name = PIECE_NAMES.get(mover.piece_type, "piece")
         board_after = board_before.copy()
         board_after.push(move)
 
-        principles = []
-        alt_captures, threats = self._find_alternative_captures_and_threats(board_before, move, mover_color)
+        point_loss = None
+        if isinstance(eval_before, (int, float)) and isinstance(eval_after, (int, float)):
+            point_loss = round(
+                eval_before - eval_after if mover_color == chess.WHITE else eval_after - eval_before,
+                2,
+            )
+        if point_loss is None:
+            severity = "Blunder" if review_tag == "red" else "Mistake"
+        elif point_loss >= 2.6:
+            severity = "Blunder"
+        elif point_loss >= 1.0:
+            severity = "Mistake"
+        else:
+            severity = "Inaccuracy"
 
-        if alt_captures:
-            principles.append(f"consider capture {', '.join(alt_captures)}")
-        if threats:
-            principles.append(f"threat: {', '.join(threats)}")
+        principles = []
+        best_move = None
+        if best_move_san:
+            try:
+                best_move = board_before.parse_san(best_move_san)
+            except ValueError:
+                best_move = None
+
+        if best_move is not None:
+            principles.append(f"best move: {best_move_san}")
+            opponent_reply = self._find_principal_opponent_reply(board_before, best_move, pv_line)
+            if opponent_reply:
+                principles.append(f"threat: {opponent_reply}")
+        else:
+            alt_captures = self._find_alternative_captures(board_before, move)
+            if alt_captures:
+                principles.append(f"consider capture {', '.join(alt_captures)}")
 
         tactic = self._detect_pin_or_skewer(board_after, mover_color, move.to_square)
         if tactic:
@@ -749,7 +791,7 @@ class EngineNotesMixin:
         if not principles:
             principles.append("loses central control, piece coordination, or tempo")
 
-        eval_part = f" ({eval_after:+.2f})" if isinstance(eval_after, (int, float)) else ""
+        eval_part = f" ({-point_loss:+.2f})" if point_loss is not None else ""
         detail = "; ".join(principles)
         return f"{{{severity}{eval_part}: {detail}}}"
 
@@ -803,11 +845,11 @@ class EngineNotesMixin:
         for move_num in sorted(cached_rows.keys()):
             src = cached_rows[move_num]
             w_raw = src.get("white", "")
-            w_tag = src.get("white_tag", "default")
+            w_tag = src.get("white_notes_tag", src.get("white_tag", "default"))
             w_node = src.get("white_node") or self._find_node_for_ply(game_obj, move_num * 2 - 1)
 
             b_raw = src.get("black", "")
-            b_tag = src.get("black_tag", "default")
+            b_tag = src.get("black_notes_tag", src.get("black_tag", "default"))
             b_node = src.get("black_node") or self._find_node_for_ply(game_obj, move_num * 2)
 
             w_san = re.sub(r"\s*\{[^}]*\}\s*$", "", w_raw).strip()
@@ -819,9 +861,14 @@ class EngineNotesMixin:
             b_san = re.sub(r"\s+[+-]?\d+(?:\.\d+)?$", "", b_san).strip()
 
             w_eval = self._extract_eval_from_display(w_raw)
+            w_before = src.get("white_eval_before")
+            w_after = src.get("white_eval_after", w_eval)
+            if not isinstance(w_before, (int, float)):
+                w_before = prev_eval
+            if not isinstance(w_after, (int, float)):
+                w_after = w_eval if w_eval is not None else prev_eval
             w_note = ""
             if w_node and w_node.parent:
-                w_after = w_eval if w_eval is not None else prev_eval
                 if move_num >= 8 and (
                     w_tag in ("orange", "red")
                     or self._is_first_turning_point(move_num, True, prev_eval, w_after, w_tag)
@@ -830,16 +877,23 @@ class EngineNotesMixin:
                         w_node.parent.board(),
                         w_node.move,
                         review_tag=w_tag,
-                        eval_before=prev_eval,
-                        eval_after=w_eval,
+                        eval_before=w_before,
+                        eval_after=w_after,
+                        best_move_san=src.get("white_best_move", ""),
+                        pv_line=src.get("white_pv_line", ""),
                     )
-            if w_eval is not None:
-                prev_eval = w_eval
+            if isinstance(w_after, (int, float)):
+                prev_eval = w_after
 
             b_eval = self._extract_eval_from_display(b_raw)
+            b_before = src.get("black_eval_before")
+            b_after = src.get("black_eval_after", b_eval)
+            if not isinstance(b_before, (int, float)):
+                b_before = prev_eval
+            if not isinstance(b_after, (int, float)):
+                b_after = b_eval if b_eval is not None else prev_eval
             b_note = ""
             if b_node and b_node.parent:
-                b_after = b_eval if b_eval is not None else prev_eval
                 if move_num >= 8 and (
                     b_tag in ("orange", "red")
                     or self._is_first_turning_point(move_num, False, prev_eval, b_after, b_tag)
@@ -848,11 +902,13 @@ class EngineNotesMixin:
                         b_node.parent.board(),
                         b_node.move,
                         review_tag=b_tag,
-                        eval_before=prev_eval,
-                        eval_after=b_eval,
+                        eval_before=b_before,
+                        eval_after=b_after,
+                        best_move_san=src.get("black_best_move", ""),
+                        pv_line=src.get("black_pv_line", ""),
                     )
-            if b_eval is not None:
-                prev_eval = b_eval
+            if isinstance(b_after, (int, float)):
+                prev_eval = b_after
 
             self.note_rows[move_num] = {
                 "white_move": f"{move_num}. {w_san}" if w_san else "",
