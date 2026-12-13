@@ -500,6 +500,30 @@ class AnalysisLayoutMixin:
         )
         self.btn_two_move_search.pack(fill="both", expand=True)
 
+        self.frame_guess = ctk.CTkFrame(
+            self.two_move_search_frame,
+            fg_color="transparent",
+            corner_radius=6,
+            border_width=1,
+            border_color=THEME.get("border_ring", THEME["bg_surface"]),
+        )
+        self.frame_guess.pack(side="left", padx=(4, 0))
+
+        self.btn_guess = ctk.CTkButton(
+            self.frame_guess,
+            text="Guess",
+            width=64,
+            height=20,
+            corner_radius=6,
+            border_width=0,
+            fg_color=THEME.get("btn_initial"),
+            hover_color=THEME.get("btn_hover"),
+            text_color=THEME.get("text_primary"),
+            font=ctk.CTkFont(size=11),
+            command=self.run_guess,
+        )
+        self.btn_guess.pack(fill="both", expand=True)
+
         self._move1_user_edited = False
         self._last_auto_move1 = ""
 
