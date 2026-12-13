@@ -12,6 +12,7 @@ from gui.catalog.analysis_layout import AnalysisLayoutMixin
 from gui.catalog.analysis_pgn import AnalysisPgnMixin
 from gui.catalog.analysis_data import AnalysisDataMixin
 from gui.catalog.analysis_search import AnalysisSearchMixin
+from gui.catalog.analysis_guess import AnalysisGuessMixin
 from gui.mixed_collections.mixed_navigation import MixedAnalysisNavigation
 from gui.mixed_collections.mixed_engine import MixedAnalysisEngine
 
@@ -22,6 +23,7 @@ class MixedAnalysis(
     AnalysisPgnMixin,
     AnalysisDataMixin,
     AnalysisSearchMixin,
+    AnalysisGuessMixin,
     MixedAnalysisNavigation,
     MixedAnalysisEngine,
     AnalysisPanelMixin,
@@ -56,6 +58,8 @@ class MixedAnalysis(
         self.active_engine_mode = state.mixed_state.get("active_engine_mode") if hasattr(state, "mixed_state") else None
         self.analysis_rows = {}
         self._current_analysis_worker = None
+        self._guess_worker = None
+        self._guess_generation = 0
 
         from core.db_backend import get_db_path
         self.root_dir = Path(__file__).resolve().parent.parent.parent
@@ -122,6 +126,7 @@ class MixedAnalysis(
             self.board_widget.on_step_forward = self.on_next_move
             self.board_widget.on_jump_start = self.on_first_move
             self.board_widget.on_jump_end = self.on_last_move
+            self.board_widget.on_move_made = self._on_analysis_board_move
 
             # Instantly grab focus back to the workspace when clicking the board
             self.board_widget.bind("<Button-1>", lambda e: self.focus_set(), add="+")
