@@ -100,6 +100,7 @@ class ChessBoardWidget(ctk.CTkFrame):
         self.flipped = False
         self.popout_window = None
         self.is_analyzing = False
+        self.on_move_made = None
 
         # Interaction state tracking for dragging and clicking
         self.dragging_piece = None
@@ -146,10 +147,9 @@ class ChessBoardWidget(ctk.CTkFrame):
         self.buttons_container = ctk.CTkFrame(self.control_panel, fg_color="transparent", corner_radius=0)
         self.buttons_container.place(relx=0.5, rely=0.5, anchor="center")
 
-        is_light = ctk.get_appearance_mode().lower() == "light"
-        btn_fg = "#cbd5e1" if is_light else ("transparent" if self.is_popout else THEME.get("bg_surface"))
-        btn_hover = "#94a3b8" if is_light else THEME.get("btn_hover", "#475569")
-        text_color = "#0f172a" if is_light else (THEME.get("text_secondary", "#94a3b8"))
+        btn_fg = THEME.get("btn_initial", THEME.get("bg_surface", "#0f172a"))
+        btn_hover = THEME.get("btn_hover", btn_fg)
+        text_color = THEME.get("text_primary", "#0f172a")
 
         if self.is_popout:
             button_width = panel_width - 4
@@ -256,13 +256,15 @@ class ChessBoardWidget(ctk.CTkFrame):
     def toggle_analysis(self):
         """Toggles analysis mode for independent pop-out variation testing."""
         self.is_analyzing = not self.is_analyzing
-        is_light = ctk.get_appearance_mode().lower() == "light"
         if self.is_analyzing:
-            active_bg = THEME.get("btn_hover", "#2563eb")
-            self.analysis_button.configure(fg_color=active_bg, text_color="#ffffff")
+            active_bg = THEME.get("btn_active", THEME.get("btn_hover", "#2563eb"))
+            self.analysis_button.configure(
+                fg_color=active_bg,
+                text_color=THEME.get("text_primary", "#ffffff"),
+            )
         else:
-            btn_fg = "#cbd5e1" if is_light else "transparent"
-            text_color = "#0f172a" if is_light else THEME.get("text_secondary", "#94a3b8")
+            btn_fg = THEME.get("btn_initial", THEME.get("bg_surface", "#0f172a"))
+            text_color = THEME.get("text_primary", "#0f172a")
             self.analysis_button.configure(fg_color=btn_fg, text_color=text_color)
 
     def _get_chess_square(self, row, col):
@@ -359,8 +361,10 @@ class ChessBoardWidget(ctk.CTkFrame):
                     move = chess.Move(self.drag_start_square, target_square, promotion=promotion)
 
                     if move in self.board.legal_moves:
+                        san = self.board.san(move)
                         self.board.push(move)
                         self.sync_with_twin()
+                        self._notify_move_made(san)
 
             self.dragging_piece = None
             self.drag_start_square = None
@@ -397,8 +401,10 @@ class ChessBoardWidget(ctk.CTkFrame):
             move = chess.Move(self.selected_square, target_square, promotion=promotion)
 
             if move in self.board.legal_moves:
+                san = self.board.san(move)
                 self.board.push(move)
                 self.sync_with_twin()
+                self._notify_move_made(san)
 
             self.selected_square = None
             self.render_board()
@@ -497,6 +503,10 @@ class ChessBoardWidget(ctk.CTkFrame):
             if self.popout_board and not getattr(self.popout_board, 'is_analyzing', False):
                 self.popout_board.board = self.board.copy()
                 self.popout_board.render_board()
+
+    def _notify_move_made(self, san):
+        if self.on_move_made is not None:
+            self.on_move_made(san)
 
     def _get_square_tile_tk(self, tile_path: Path | None) -> ImageTk.PhotoImage | None:
         """Load and scale a square tile to exact 1:1 (square_size x square_size) aspect."""

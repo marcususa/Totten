@@ -71,6 +71,7 @@ class Sidebar(ctk.CTkFrame):
 
         btn_initial = _theme_color("btn_initial", "bg_surface")
         btn_hover = _theme_color("btn_hover", "btn_initial")
+        btn_active = _theme_color("btn_active", "btn_hover")
         text_primary = _theme_color("text_primary")
         text_secondary = _theme_color("text_secondary", "text_primary")
         btn_text_color = _theme_color("text_primary", "text_secondary")
@@ -216,7 +217,7 @@ class Sidebar(ctk.CTkFrame):
                 checkbox_height=12,
                 border_width=1,
                 corner_radius=2,
-                fg_color=btn_initial,
+                fg_color=btn_active,
                 hover_color=btn_hover,
                 border_color=_theme_color("border_color", "btn_initial"),
                 checkmark_color=_theme_color("active_tracker_fg", "text_primary"),
