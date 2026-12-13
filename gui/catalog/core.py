@@ -11,6 +11,7 @@ from .analysis_pgn import AnalysisPgnMixin
 from .analysis_layout import AnalysisLayoutMixin
 from .analysis_data import AnalysisDataMixin
 from .analysis_search import AnalysisSearchMixin
+from .analysis_guess import AnalysisGuessMixin
 from .engine import CatalogEngineMixin
 from .navigation import CatalogNavigationMixin
 
@@ -21,6 +22,7 @@ class CatalogAnalysis(
     AnalysisPgnMixin,
     AnalysisDataMixin,
     AnalysisSearchMixin,
+    AnalysisGuessMixin,
     CatalogNavigationMixin,
     CatalogEngineMixin,
     AnalysisPanelMixin,
@@ -51,6 +53,8 @@ class CatalogAnalysis(
                                                                                             "catalog_state") else None
         self.analysis_rows = {}
         self._current_analysis_worker = None
+        self._guess_worker = None
+        self._guess_generation = 0
 
         self.init_layout()
         self._inject_stop_analysis_button()
@@ -71,6 +75,7 @@ class CatalogAnalysis(
                 self.board_widget.on_step_forward = self.on_next_move
                 self.board_widget.on_jump_start = self.on_first_move
                 self.board_widget.on_jump_end = self.on_last_move
+                self.board_widget.on_move_made = self._on_analysis_board_move
             except Exception as e:
                 print(f"[BOARD WIDGET BIND ERROR] {e}")
 
