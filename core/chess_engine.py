@@ -299,6 +299,7 @@ class ChessEngine:
         callback=None,
         worker_ref=None,
         max_depth: int = 30,
+        root_moves=None,
     ):
         """
         Streams live MultiPV analysis up to max_depth and exits immediately when
@@ -328,7 +329,12 @@ class ChessEngine:
                 except Exception:
                     pass
 
-                with engine.analysis(board, chess.engine.Limit(depth=effective_max_depth), multipv=multipv) as analysis:
+                with engine.analysis(
+                    board,
+                    chess.engine.Limit(depth=effective_max_depth),
+                    multipv=multipv,
+                    root_moves=root_moves,
+                ) as analysis:
                     for info in analysis:
                         if _is_stale():
                             break
