@@ -188,15 +188,6 @@ class _ComparisonBoardPane(ctk.CTkFrame):
         )
         self.sub_info_label.pack(fill="x", padx=8, pady=(8, 4))
 
-        self.top_player_label = ctk.CTkLabel(
-            self,
-            text="",
-            anchor="w",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=text_primary,
-        )
-        self.top_player_label.pack(fill="x", padx=8, pady=(0, 4))
-
         board_holder = ctk.CTkFrame(
             self,
             fg_color=bg_surface,
@@ -216,23 +207,30 @@ class _ComparisonBoardPane(ctk.CTkFrame):
         )
         self.canvas.pack(padx=2, pady=2)
 
-        self.bottom_player_label = ctk.CTkLabel(
-            self,
-            text="",
-            anchor="w",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=text_primary,
-        )
-        self.bottom_player_label.pack(fill="x", padx=8, pady=(4, 4))
-
-        self.moves_strip = ctk.CTkFrame(self, fg_color=bg_surface, corner_radius=6)
+        self.moves_strip = ctk.CTkFrame(self, fg_color="transparent")
         self.moves_strip.pack(fill="x", padx=8, pady=(4, 6))
 
         controls = ctk.CTkFrame(self, fg_color="transparent")
         controls.pack(fill="x", padx=8, pady=(0, 8))
 
+        button_group = ctk.CTkFrame(controls, fg_color="transparent")
+        button_group.pack(anchor="center")
+
         ctk.CTkButton(
-            controls,
+            button_group,
+            text="Flip",
+            width=54,
+            height=28,
+            corner_radius=6,
+            fg_color=btn_initial,
+            hover_color=btn_hover,
+            text_color=text_primary,
+            font=ctk.CTkFont(size=11),
+            command=self.toggle_flip,
+        ).pack(side="left", padx=(0, 6))
+
+        ctk.CTkButton(
+            button_group,
             text="◀",
             width=42,
             height=28,
@@ -245,7 +243,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
         ).pack(side="left", padx=(0, 6))
 
         ctk.CTkButton(
-            controls,
+            button_group,
             text="▶",
             width=42,
             height=28,
@@ -258,20 +256,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
         ).pack(side="left", padx=(0, 6))
 
         ctk.CTkButton(
-            controls,
-            text="Flip",
-            width=54,
-            height=28,
-            corner_radius=6,
-            fg_color=btn_initial,
-            hover_color=btn_hover,
-            text_color=text_primary,
-            font=ctk.CTkFont(size=11),
-            command=self.toggle_flip,
-        ).pack(side="left")
-
-        ctk.CTkButton(
-            controls,
+            button_group,
             text="Reset",
             width=68,
             height=28,
@@ -281,55 +266,10 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             text_color=text_primary,
             font=ctk.CTkFont(size=11, weight="bold"),
             command=self.reset_position,
-        ).pack(side="right")
+        ).pack(side="left")
 
-    def _is_analyzing_black_moves(self) -> bool:
-        if self.flipped:
-            return True
-        if not self.snapshot:
-            return False
-        sans = self.snapshot.get("sans") or []
-        if not sans:
-            return False
-        idx = max(0, min(self.current_ply, len(sans) - 1))
-        return (idx % 2) == 1
-
-    def _format_white_line(self) -> str:
-        if not self.snapshot:
-            return ""
-        s = self.snapshot
-        w_elo = f" ({s['white_elo']})" if s.get("white_elo") else ""
-        return f"White: {s['white']}{w_elo}"
-
-    def _format_black_line(self) -> str:
-        if not self.snapshot:
-            return ""
-        s = self.snapshot
-        b_elo = f" ({s['black_elo']})" if s.get("black_elo") else ""
-        res = f"  [{s['result']}]" if s.get("result") else ""
-        return f"Black: {s['black']}{b_elo}{res}"
-
-    def _update_player_labels(self):
-        if not self.snapshot:
-            self.top_player_label.configure(text="")
-            self.bottom_player_label.configure(text="")
-            return
-
-        white_text = self._format_white_line()
-        black_text = self._format_black_line()
-
-        # When analyzing white moves (White at bottom), Black sits above and White sits below.
-        # When analyzing black moves (Black at bottom), reverse order so Black sits below and White sits above.
-        if self._is_analyzing_black_moves():
-            self.top_player_label.configure(text=white_text)
-            self.bottom_player_label.configure(text=black_text)
-        else:
-            self.top_player_label.configure(text=black_text)
-            self.bottom_player_label.configure(text=white_text)
-
-    def set_snapshot(self, snapshot: dict | None, extra_tag: str = "", flip_to_black: bool | None = None):
+    def set_snapshot(self, snapshot: dict | None, flip_to_black: bool | None = None):
         self.snapshot = snapshot
-        self._extra_tag = extra_tag
         start_ply = snapshot.get("start_ply", 0) if snapshot else 0
         self.current_ply = start_ply
         if flip_to_black is not None:
@@ -352,7 +292,6 @@ class _ComparisonBoardPane(ctk.CTkFrame):
 
     def toggle_flip(self):
         self.flipped = not self.flipped
-        self._update_player_labels()
         self._draw_board()
 
     def reset_position(self):
@@ -365,22 +304,15 @@ class _ComparisonBoardPane(ctk.CTkFrame):
     def _refresh(self):
         if not self.snapshot:
             self.sub_info_label.configure(text="")
-            self.top_player_label.configure(text="")
-            self.bottom_player_label.configure(text="")
             self.canvas.delete("all")
             for w in self.moves_strip.winfo_children():
                 w.destroy()
             return
 
         s = self.snapshot
-        move_num = (self.current_ply // 2) + 1
         summary = _format_condensed_group(s.get("eco", ""), s.get("opening", ""), s.get("variation", ""))
-        ply_text = f"Move {move_num}"
-        if self._extra_tag:
-            ply_text = f"{ply_text} {self._extra_tag}"
-        self.sub_info_label.configure(text=f"{summary} • {ply_text}")
+        self.sub_info_label.configure(text=summary)
 
-        self._update_player_labels()
         self._draw_board()
         self._draw_move_strip()
 
@@ -438,9 +370,9 @@ class _ComparisonBoardPane(ctk.CTkFrame):
 
         btn_initial = _theme_color("btn_initial")
         btn_hover = _theme_color("btn_hover")
-        active_bg = _theme_color("active_tracker_bg", "btn_active")
-        active_fg = _theme_color("active_tracker_fg", "text_primary")
         text_primary = _theme_color("text_primary")
+        button_group = ctk.CTkFrame(self.moves_strip, fg_color="transparent")
+        button_group.pack(anchor="center")
 
         for idx in range(start, end):
             move_no = (idx // 2) + 1
@@ -449,18 +381,18 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             is_next_move = (idx == self.current_ply)
 
             btn = ctk.CTkButton(
-                self.moves_strip,
+                button_group,
                 text=label,
                 width=52,
-                height=24,
-                corner_radius=4,
-                fg_color=active_bg if is_next_move else btn_initial,
+                height=28,
+                corner_radius=6,
+                fg_color=btn_initial,
                 hover_color=btn_hover,
-                text_color=active_fg if is_next_move else text_primary,
+                text_color=text_primary,
                 font=ctk.CTkFont(size=10, weight="bold" if is_next_move else "normal"),
                 command=lambda target_ply=idx: self._jump_to_ply(target_ply),
             )
-            btn.pack(side="left", padx=2, pady=4)
+            btn.pack(side="left", padx=3, pady=4)
 
     def _jump_to_ply(self, ply: int):
         self.current_ply = ply
@@ -632,11 +564,8 @@ class ComparisonWindowController:
         matched_indices = record.get("matched_move2_indices") or []
         before_move2_ply = matched_indices[0] if matched_indices else 0
         snapshot = _build_game_snapshot(game_obj, fallback_ply=before_move2_ply)
-        ev = record.get("move2_eval")
-        ev_str = f"[{ev:+.2f}]" if isinstance(ev, (int, float)) else ""
         self.match_pane.set_snapshot(
             snapshot,
-            extra_tag=ev_str,
             flip_to_black=((before_move2_ply % 2) == 1),
         )
 
@@ -707,8 +636,7 @@ class ComparisonWindowController:
         prev_selected = self.selected_record
         first_card = True
 
-        for eco_code in sorted(grouped.keys()):
-            openings_map = grouped[eco_code]
+        for eco_code, openings_map in grouped.items():
             for opening_name in sorted(openings_map.keys()):
                 vars_map = openings_map[opening_name]
                 for var_name in sorted(vars_map.keys()):

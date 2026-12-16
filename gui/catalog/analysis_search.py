@@ -241,6 +241,14 @@ class AnalysisSearchMixin:
         ply = self._get_searched_game_current_ply()
         return "black" if (ply % 2) == 1 else "white"
 
+    def _get_active_game_eco(self) -> str:
+        active_game = getattr(self, "current_game", None) or getattr(self, "active_game", None)
+        if active_game is None:
+            return ""
+        root = active_game.root() if hasattr(active_game, "root") and callable(active_game.root) else active_game
+        headers = getattr(root, "headers", {}) or {}
+        return str(headers.get("ECO", "")).strip()
+
     def _get_rating_filter_value(self) -> int | None:
         entry = getattr(self, "entry_search_rating", None)
         if entry is None:
@@ -264,21 +272,6 @@ class AnalysisSearchMixin:
             ply += 1
             node = node.parent
         return ply
-
-    def _find_first_move2_before_ply(self, move2: str, target_side: str | None = None) -> int | None:
-        m2_norm = _normalize_san(move2)
-        if not m2_norm:
-            return None
-        side = target_side or self._get_target_analysis_side()
-        active_game = getattr(self, "current_game", None) or getattr(self, "active_game", None)
-        if active_game is None:
-            return None
-        root = active_game.root() if hasattr(active_game, "root") and callable(active_game.root) else active_game
-        moves = _tokenize_pgn_moves_fast(str(root), max_plies=MAX_SCAN_PLIES)
-        for idx, m in enumerate(moves):
-            if m == m2_norm and _ply_matches_side(idx, side):
-                return idx
-        return None
 
     def get_active_tracker_move_notation(self) -> str:
         node = getattr(self, "board_node", None) or getattr(self, "current_node", None)
@@ -641,8 +634,7 @@ class AnalysisSearchMixin:
 
     def _sort_grouped_by_eval(self, grouped: dict) -> dict:
         sorted_grouped = {}
-        for eco_code in sorted(grouped.keys()):
-            openings_map = grouped[eco_code]
+        for eco_code, openings_map in grouped.items():
             sorted_openings = {}
             for opening_name in sorted(openings_map.keys()):
                 vars_map = openings_map[opening_name]
@@ -670,7 +662,14 @@ class AnalysisSearchMixin:
     ):
         side = target_side or self._get_target_analysis_side()
         grouped = {}
-        for cand in self._collect_candidate_games():
+        active_eco = self._get_active_game_eco().casefold()
+        candidates = self._collect_candidate_games()
+        candidates.sort(
+            key=lambda cand: not (
+                active_eco and (cand.get("eco") or "").strip().casefold() == active_eco
+            )
+        )
+        for cand in candidates:
             if not _matches_rating_filter(cand.get("headers"), max_rating):
                 continue
             matched_indices = _matching_move2_indices(
@@ -790,9 +789,7 @@ class AnalysisSearchMixin:
                 return
         except Exception:
             return
-        raw_m2 = self.entry_search_move2.get() if hasattr(self, "entry_search_move2") else ""
-        move2 = _clean_move_input(raw_m2, "Move 2")
-        searched_ply = self._find_first_move2_before_ply(move2, target_side=target_side)
+        searched_ply = self._get_searched_game_current_ply()
         ctrl.render(sorted_grouped, status_text=status_text, searched_before_ply=searched_ply)
 
     def run_two_move_search(self):
@@ -818,6 +815,6 @@ class AnalysisSearchMixin:
             for games in vars_map.values()
         )
         initial_status = f"Depth {ENGINE_RANK_DEPTH} (0/{total_games})" if _normalize_san(move2) and total_games else ""
-        searched_ply = self._find_first_move2_before_ply(move2, target_side=target_side)
+        searched_ply = self._get_searched_game_current_ply()
         ctrl.render(grouped, status_text=initial_status, searched_before_ply=searched_ply)
         self._start_depth_ranking_worker(move1, move2, grouped, depth=ENGINE_RANK_DEPTH, target_side=target_side)
