@@ -108,7 +108,7 @@ class PatternsSliderLogicMixin:
     def on_piece_clicked(self, piece_code):
         border_col = THEME.get("border_color", "#334155")
         btn_hover = THEME.get("btn_hover", "#2e4a8c")
-        active_btn_col = THEME.get("btn_active", "#2563eb")
+        active_btn_col = btn_hover
 
         if self.selected_piece_filter == piece_code:
             self.selected_piece_filter = None

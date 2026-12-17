@@ -40,6 +40,7 @@ class PatternsAnalysis(
             initial_games = state.all_games
 
         self.game_list = list(initial_games) if initial_games else []
+        self._calculation_source_games = list(self.game_list)
         self.current_game = None
         self.board_node = None
         self.preview_lookup = {}

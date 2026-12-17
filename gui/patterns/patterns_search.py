@@ -345,6 +345,9 @@ class PatternsSearchMixin:
         return matches
 
     def trigger_engine_mode(self, mode):
+        if mode == "calculation_pattern_mode":
+            return super().trigger_engine_mode(mode)
+
         if mode in ("white_patterns_mode", "black_patterns_mode"):
             color_filter = "W" if mode == "white_patterns_mode" else "B"
             flip_board = False
@@ -659,8 +662,6 @@ class PatternsSearchMixin:
                 from gui.openings import OpeningsManager
                 manager = OpeningsManager()
                 manager.attach_to_workspace(self, mode_key=mode)
-                return
-            elif mode == "calculation_pattern_mode":
                 return
             else:
                 return

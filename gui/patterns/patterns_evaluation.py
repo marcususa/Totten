@@ -158,6 +158,7 @@ class PatternsEvaluation(PatternsDatabase):
         if not games_list:
             return
         self.game_list = games_list
+        self._calculation_source_games = list(games_list)
         if hasattr(self, "populate_catalog_tree"):
             self.populate_catalog_tree(self.game_list)
         if hasattr(self, "load_game"):

@@ -303,8 +303,8 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
                     def on_leave(_e, rc=row_container):
                         rc.configure(fg_color=panel_bg)
 
-                    def on_click(_e, game_item=g):
-                        self.send_tier_games_to_analysis(game_item)
+                    def on_click(_e, game_item=g, tier_key=t_key):
+                        self.send_tier_games_to_analysis(game_item, tier_key)
 
                     for widget in (row_container, row_label, eco_chip):
                         widget.bind("<Enter>", on_enter)
@@ -331,30 +331,26 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
         )
         spacer.pack(fill="x", padx=0, pady=0)
 
-    def send_tier_games_to_analysis(self, game_data):
+    def send_tier_games_to_analysis(self, game_data, tier_key):
         headers = game_data.get("headers", {})
         white = headers.get("White", "Unknown")
         black = headers.get("Black", "Unknown")
         set_status_message(f"Sending tier to analysis (starting at top)")
 
-        full_tier_games = []
-        for t_data in self.aggregated_tiers.values():
-            tier_games = [
-                g for g in t_data.get("games", [])
-                if g.get("ply_count", 0) > 0
-                   or any(bool(plies) for plies in (g.get("piece_plies") or {}).values())
-                   or bool(
-                    g.get("game_object")
-                    and hasattr(g.get("game_object"), "mainline_moves")
-                    and any(True for _ in g.get("game_object").mainline_moves())
-                )
-            ]
-            if game_data in tier_games:
-                full_tier_games = tier_games
-                break
+        tier_info = self.aggregated_tiers.get(tier_key, {})
+        full_tier_games = [
+            g for g in tier_info.get("games", [])
+            if g.get("ply_count", 0) > 0
+               or any(bool(plies) for plies in (g.get("piece_plies") or {}).values())
+               or bool(
+                g.get("game_object")
+                and hasattr(g.get("game_object"), "mainline_moves")
+                and any(True for _ in g.get("game_object").mainline_moves())
+            )
+        ]
 
-        if not full_tier_games:
-            full_tier_games = [game_data]
+        if game_data not in full_tier_games:
+            return
 
         selected_piece = getattr(self, "selected_piece", None)
 

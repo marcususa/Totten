@@ -5,6 +5,7 @@
 import chess
 import chess.pgn
 from core.constants import THEME
+from gui.statusbar import set_status_message
 
 
 class PatternsAnalysisBoardMixin:
@@ -30,7 +31,39 @@ class PatternsAnalysisBoardMixin:
 
     def on_hardwired_tree_select(self, game):
         resolved = self._resolve_game_obj(game)
+        match = getattr(self, "_endgame_calculation_positions", {}).get(id(game))
+        if match and resolved:
+            self.reset_pattern_details_lock()
         self.load_game_from_state(resolved)
+        if match and resolved:
+            details_text = getattr(self, "pgn_data_text", None)
+            if details_text:
+                try:
+                    move_num = match["move_num"]
+                    played_san = match.get("played_san")
+                    if match.get("is_white", True):
+                        move_notation = f"{move_num}. {played_san}" if played_san else f"{move_num}."
+                    else:
+                        move_notation = f"{move_num}...{played_san}" if played_san else f"{move_num}..."
+                    details_text.configure(state="normal", fg_color=THEME.get("bg_surface"))
+                    details_text.insert(
+                        "1.0",
+                        f"{move_notation} ({match['score']:+.1f})\n\n",
+                    )
+                    details_text.configure(state="disabled")
+                except Exception:
+                    pass
+
+            target_node = resolved
+            for _ in range(max(0, int(match.get("ply", 0)))):
+                if not target_node.variations:
+                    break
+                target_node = target_node.variation(0)
+            self.jump_to_node(target_node)
+            games = getattr(self, "game_list", [])
+            game_number = next((index for index, item in enumerate(games, 1) if item is game), None)
+            if game_number is not None:
+                set_status_message(f"{game_number}/{len(games)}")
 
     def load_game_from_state(self, game_obj, category_source=None):
         resolved = self._resolve_game_obj(game_obj)

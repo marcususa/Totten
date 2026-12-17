@@ -34,6 +34,7 @@ class PatternsAnalysisNavigationMixin:
                             break
                         source_games.append(g)
                 self.game_list = source_games
+                self._calculation_source_games = list(source_games)
                 if hasattr(state, "all_games"):
                     state.all_games = source_games
             except Exception as e:
@@ -43,9 +44,14 @@ class PatternsAnalysisNavigationMixin:
             self.populate_catalog_tree(self.game_list)
             self.load_game(self.game_list[0])
 
-    def populate_catalog_tree(self, games_to_display, active_game=None):
+    def populate_catalog_tree(self, games_to_display, active_game=None, preserve_order=False, select_first=True):
         if not hasattr(self, "pgn_tree") or not hasattr(self, "preview_lookup"):
             return
+
+        if not preserve_order:
+            self._calculation_source_games = list(games_to_display)
+            self._endgame_calculation_results_active = False
+            self._endgame_calculation_positions = {}
 
         self.pgn_tree.delete(*self.pgn_tree.get_children())
         self.preview_lookup.clear()
@@ -63,16 +69,21 @@ class PatternsAnalysisNavigationMixin:
         )
 
         # Step 2: Multi-level sort: Primary by frequency (descending), Secondary by ECO string (alphabetical)
-        sorted_games = sorted(
-            games_to_display,
-            key=lambda g: (
-                -eco_counts[(getattr(self._resolve_game_obj(g), "headers", {}) or {}).get("ECO", "Unclassified")],
-                (getattr(self._resolve_game_obj(g), "headers", {}) or {}).get("ECO", "Unclassified")
+        if preserve_order:
+            sorted_games = list(games_to_display)
+        else:
+            sorted_games = sorted(
+                games_to_display,
+                key=lambda g: (
+                    -eco_counts[(getattr(self._resolve_game_obj(g), "headers", {}) or {}).get("ECO", "Unclassified")],
+                    (getattr(self._resolve_game_obj(g), "headers", {}) or {}).get("ECO", "Unclassified")
+                )
             )
-        )
 
         resolved_active = self._resolve_game_obj(active_game)
-        target = resolved_active or (self._resolve_game_obj(sorted_games[0]) if sorted_games else None)
+        target = resolved_active or (
+            self._resolve_game_obj(sorted_games[0]) if select_first and sorted_games else None
+        )
 
         seen_ecos = set()
 
