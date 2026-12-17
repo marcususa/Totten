@@ -265,7 +265,8 @@ class ChessEngine:
             return False
         try:
             with chess.engine.SimpleEngine.popen_uci(str(self.engine_path)) as engine:
-                return engine.ping()
+                engine.ping()
+                return True
         except Exception:
             return False
 
@@ -389,7 +390,7 @@ class ChessEngine:
         finally:
             self._active_engine = None
 
-    def analyze_game(self, pgn_input, mode="review", game_index=0, callback=None, start_move=1, end_move=200, worker_ref=None):
+    def analyze_game(self, pgn_input, mode="review", game_index=0, callback=None, start_move=1, end_move=200, worker_ref=None, depth=None):
         game = None
         if isinstance(pgn_input, str):
             pgn_io = io.StringIO(pgn_input)
@@ -431,6 +432,9 @@ class ChessEngine:
                     current_depth = 16
                 elif mode == "candidates":
                     current_depth = 16
+
+                if depth is not None:
+                    current_depth = int(depth)
 
                 for i, move in enumerate(game.mainline_moves()):
                     if _cancelled():
