@@ -559,6 +559,24 @@ class AnalysisSearchMixin:
             print(f"[TWO-MOVE SEARCH PARSE ERROR] {e}")
             return None
 
+    def _show_two_move_search_matches(self, grouped: dict):
+        populate_tree = getattr(self, "populate_catalog_tree", None)
+        if not callable(populate_tree):
+            return
+
+        matched_games = []
+        seen_games = set()
+        for openings_map in (grouped or {}).values():
+            for variations_map in openings_map.values():
+                for records in variations_map.values():
+                    for record in records:
+                        game = self._ensure_game_object(record)
+                        if game is not None and id(game) not in seen_games:
+                            seen_games.add(id(game))
+                            matched_games.append(game)
+
+        populate_tree(matched_games, load_game=False)
+
     def _eval_position_at_depth(self, engine: ChessEngine, board: chess.Board, depth: int, cache: dict) -> float | None:
         fen_key = (board.fen(), depth)
         if fen_key in cache:
@@ -808,6 +826,7 @@ class AnalysisSearchMixin:
             max_rating=max_rating,
             target_side=target_side,
         )
+        self._show_two_move_search_matches(grouped)
         total_games = sum(
             len(games)
             for openings_map in grouped.values()

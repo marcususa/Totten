@@ -305,7 +305,7 @@ class CatalogAnalysis(
         if self.game_list and hasattr(self, "pgn_tree"):
             self.populate_catalog_tree(self.game_list)
 
-    def populate_catalog_tree(self, games_to_display, active_game=None):
+    def populate_catalog_tree(self, games_to_display, active_game=None, load_game=True):
         """Populates the tree view with the provided list of catalog games."""
         if not hasattr(self, "pgn_tree") or not hasattr(self, "preview_lookup"):
             return
@@ -321,7 +321,10 @@ class CatalogAnalysis(
             except Exception:
                 pass
 
-        target = active_game or (games_to_display[0] if games_to_display else None)
+        if load_game:
+            target = active_game or (games_to_display[0] if games_to_display else None)
+        else:
+            target = next((game for game in games_to_display if game is active_game), None)
 
         for idx, g in enumerate(games_to_display, start=1):
             headers = g.headers
@@ -336,7 +339,7 @@ class CatalogAnalysis(
                 self.pgn_tree.selection_set(item_id)
                 self.pgn_tree.see(item_id)
 
-        if target:
+        if target and load_game:
             self.current_game = target
             self.active_game = target
             self._last_tracked_node = None
