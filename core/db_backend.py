@@ -66,6 +66,26 @@ def connect_db(db_path: Path | str, read_only: bool = False):
     return _SQLiteConnWrapper(conn)
 
 
+def ensure_catalog_schema(db_path: Path | str):
+    conn = connect_db(db_path)
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS catalog_headers
+            (
+                game_index INTEGER,
+                eco VARCHAR,
+                opening VARCHAR,
+                variation VARCHAR,
+                white VARCHAR,
+                black VARCHAR,
+                headers_json VARCHAR,
+                pgn_text VARCHAR
+            )
+        """)
+    finally:
+        conn.close()
+
+
 def table_exists(conn, table_name: str) -> bool:
     if USE_DUCKDB:
         res = conn.execute(
