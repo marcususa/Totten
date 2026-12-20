@@ -2,11 +2,25 @@ import json
 from pathlib import Path
 import threading
 import chess.pgn
-from core.db_backend import USE_DUCKDB, connect_db, get_db_path
+from core.db_backend import USE_DUCKDB, connect_db, ensure_catalog_schema, get_db_path
 from gui.statusbar import set_status_message
 
-DB_Path = get_db_path()
-PGN_Path = Path("personal_catalog.pgn")
+
+class CatalogGameBuilder(chess.pgn.GameBuilder):
+    def handle_error(self, error):
+        if str(error).startswith("unsupported variant:"):
+            self.game.errors.append(error)
+        else:
+            super().handle_error(error)
+
+
+CATALOG_ROOT = Path(__file__).resolve().parent.parent
+DB_Path = get_db_path(CATALOG_ROOT)
+PGN_Path = CATALOG_ROOT / "personal_catalog.pgn"
+
+
+def read_pgn_game(pgn_file):
+    return chess.pgn.read_game(pgn_file, Visitor=CatalogGameBuilder)
 
 
 def get_header(headers, key, default="Unknown"):
@@ -19,6 +33,15 @@ def get_header(headers, key, default="Unknown"):
         if k.lower() == lower_key:
             return v
     return default
+
+
+def is_supported_game(game):
+    try:
+        game.board()
+    except ValueError as error:
+        print(f"[Catalog Builder] Skipping unsupported game: {error}")
+        return False
+    return True
 
 
 def catalog_pgns(filename, progress_callback=None):
@@ -34,20 +57,8 @@ def catalog_pgns(filename, progress_callback=None):
     if file_size == 0:
         file_size = 1
 
+    ensure_catalog_schema(DB_Path)
     con = connect_db(DB_Path)
-    con.execute("""
-            CREATE TABLE IF NOT EXISTS catalog_headers
-            (
-                game_index INTEGER,
-                eco VARCHAR,
-                opening VARCHAR,
-                variation VARCHAR,
-                white VARCHAR,
-                black VARCHAR,
-                headers_json VARCHAR,
-                pgn_text VARCHAR
-            )
-        """)
 
     # Get current max index to append properly
     max_idx_res = con.execute("SELECT MAX(game_index) FROM catalog_headers").fetchone()
@@ -62,9 +73,12 @@ def catalog_pgns(filename, progress_callback=None):
             open(PGN_Path, "a", encoding="utf-8") as f_out:
 
         while True:
-            game = chess.pgn.read_game(f_in)
+            game = read_pgn_game(f_in)
             if game is None:
                 break
+
+            if not is_supported_game(game):
+                continue
 
             if not any(True for _ in game.mainline_moves()):
                 continue
@@ -116,7 +130,8 @@ def catalog_pgns(filename, progress_callback=None):
     return added_count
 
 
-def run_import_in_background(filename, tk_root=None, on_complete_callback=None, progress_callback=None):
+def run_import_in_background(filename, tk_root=None, on_complete_callback=None, progress_callback=None,
+                             on_error_callback=None):
     """
     Runs catalog_pgns in a background daemon thread with smooth progress callbacks
     after shifting the active view to the search catalog workspace.
@@ -137,7 +152,13 @@ def run_import_in_background(filename, tk_root=None, on_complete_callback=None, 
                     on_complete_callback(count)
         except Exception as e:
             print(f"[Error] Cataloging failed in background: {e}")
-            set_status_message("Import failed.")
+            if on_error_callback:
+                if tk_root and hasattr(tk_root, "after"):
+                    tk_root.after(0, lambda error=e: on_error_callback(error))
+                else:
+                    on_error_callback(e)
+            else:
+                set_status_message("Import failed.")
 
     import_thread = threading.Thread(target=worker, daemon=True)
     import_thread.start()
