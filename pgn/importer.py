@@ -84,6 +84,13 @@ def import_pgn():
         state.is_importing = False
         return
 
+    try:
+        catalog_builder.ensure_catalog_schema(catalog_builder.DB_Path)
+    except Exception as error:
+        state.is_importing = False
+        set_status_message(f"Failed to initialize catalog: {error}")
+        return
+
     start_progress(indeterminate=False)
     set_status_message(f"Reading and caching {short_name}...")
 
@@ -104,9 +111,11 @@ def import_pgn():
     try:
         with open(filename, "r", encoding="utf-8", errors="replace") as pgn_file:
             while True:
-                game = chess.pgn.read_game(pgn_file)
+                game = catalog_builder.read_pgn_game(pgn_file)
                 if game is None:
                     break
+                if not catalog_builder.is_supported_game(game):
+                    continue
                 exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
                 game.cached_pgn_text = game.accept(exporter)
                 games.append(game)
@@ -185,12 +194,23 @@ def import_pgn():
                             workspace_instance.update_idletasks()
                         break
 
-            set_status_message(f"Added {short_name} ({len(games)} games) to catalog.")
+            set_status_message(f"Added {short_name} ({added_count} games) to catalog.")
 
         if root_window and hasattr(root_window, "after"):
             root_window.after(100, execute_full_refresh)
         else:
             execute_full_refresh()
+
+    def on_catalog_error(error):
+        state.is_importing = False
+        stop_progress()
+        state.pgn_games_lookup.pop(filename, None)
+        state.pgn_lookup.pop(short_name, None)
+        if filename in state.imported_files:
+            state.imported_files.remove(filename)
+        if getattr(state, "current_filename", None) == filename:
+            state.current_filename = None
+        set_status_message(f"Import failed: {error}")
 
     try:
         if hasattr(catalog_builder, "run_import_in_background"):
@@ -198,15 +218,15 @@ def import_pgn():
                 filename,
                 tk_root=root_window,
                 on_complete_callback=on_catalog_complete,
-                progress_callback=handle_catalog_progress
+                progress_callback=handle_catalog_progress,
+                on_error_callback=on_catalog_error
             )
         else:
             added_count = catalog_builder.catalog_pgns(filename)
             on_catalog_complete(added_count)
     except Exception as err:
         print(f"Warning: background cataloging failed: {err}")
-        state.is_importing = False
-        stop_progress()
+        on_catalog_error(err)
 
 
 def import_fen():
