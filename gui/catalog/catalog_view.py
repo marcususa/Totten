@@ -10,7 +10,7 @@ import json
 import gui.app_state as state
 from gui.statusbar import set_status_message
 from core.constants import THEME
-from core.db_backend import get_db_path
+from core.db_backend import ensure_catalog_schema, get_db_path
 from .catalog_loader import CatalogLoaderMixin
 from .catalog_search import CatalogSearchMixin
 from .catalog_ui_layout import CatalogUIMixin
@@ -38,6 +38,10 @@ class SearchCatalogWorkspace(ctk.CTkFrame, CatalogLoaderMixin, CatalogSearchMixi
         self.json_path = self.root_dir / "personal_catalog.json"
         self.pgn_path = self.root_dir / "personal_catalog.pgn"
         self.db_path = get_db_path(self.root_dir)
+        try:
+            ensure_catalog_schema(self.db_path)
+        except Exception as e:
+            print(f"[Catalog Init Error] Failed to initialize database: {e}")
         self._load_preferences()
 
         self.catalog = {}
