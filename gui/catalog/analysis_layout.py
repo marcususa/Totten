@@ -2,6 +2,7 @@ import customtkinter as ctk
 from tkinter import ttk
 from gui.chess_board import ChessBoardWidget
 from core.constants import THEME, LAYOUT
+from gui.theme_contrast import ensure_foreground_contrast
 
 
 class AnalysisLayoutMixin:
@@ -483,6 +484,11 @@ class AnalysisLayoutMixin:
         )
         self.frame_two_move_search.pack(side="left", padx=0)
 
+        button_text_color = ensure_foreground_contrast(
+            THEME.get("text_primary"),
+            (THEME.get("btn_initial"), THEME.get("btn_hover")),
+        )
+
         self.btn_two_move_search = ctk.CTkButton(
             self.frame_two_move_search,
             text="Search",
@@ -492,7 +498,7 @@ class AnalysisLayoutMixin:
             border_width=0,
             fg_color=THEME.get("btn_initial"),
             hover_color=THEME.get("btn_hover"),
-            text_color=THEME.get("text_primary"),
+            text_color=button_text_color,
             font=ctk.CTkFont(size=11),
             command=self.run_two_move_search,
         )
@@ -516,7 +522,7 @@ class AnalysisLayoutMixin:
             border_width=0,
             fg_color=THEME.get("btn_initial"),
             hover_color=THEME.get("btn_hover"),
-            text_color=THEME.get("text_primary"),
+            text_color=button_text_color,
             font=ctk.CTkFont(size=11),
             command=self.run_guess,
         )
