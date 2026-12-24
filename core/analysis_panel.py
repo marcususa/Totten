@@ -51,6 +51,11 @@ class AnalysisPanelMixin:
         self.board_node = game_node
         self._last_tracked_node = None
 
+        workspace_state = getattr(self, "_workspace_state", None)
+        if isinstance(workspace_state, dict):
+            import gui.app_state as app_state
+            app_state.record_active_selection(workspace_state, game_node)
+
         if hasattr(self, "reset_notes_mode_state"):
             self.reset_notes_mode_state(game_node)
 
