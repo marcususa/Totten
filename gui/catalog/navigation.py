@@ -103,15 +103,6 @@ class CatalogNavigationMixin:
                         text_color=THEME["text_primary"],
                     )
 
-        if hasattr(self, "frame_review") and self.frame_review:
-            self.frame_review.configure(border_width=0 if mode == "review" else 1)
-        if hasattr(self, "frame_candidates") and self.frame_candidates:
-            self.frame_candidates.configure(border_width=0 if mode == "candidates" else 1)
-        if hasattr(self, "frame_standard") and self.frame_standard:
-            self.frame_standard.configure(border_width=0 if mode == "standard" else 1)
-        if hasattr(self, "frame_notes") and self.frame_notes:
-            self.frame_notes.configure(border_width=0 if mode == "notes" else 1)
-
         if mode == "review":
             EngineReviewMixin.trigger_engine_mode(self, "review")
         elif mode == "notes":
@@ -149,6 +140,12 @@ def create_workspace(master, initial_games=None, **kwargs):
             or getattr(state_mod, "active_category_source", None)
         )
 
-    instance = CatalogAnalysis(master, filename="personal_catalog.pgn", initial_games=initial_games)
+    instance = CatalogAnalysis(
+        master,
+        filename="personal_catalog.pgn",
+        initial_games=initial_games,
+        target_game=kwargs.get("target_game"),
+        active_index=kwargs.get("active_index"),
+    )
     state_mod.workspace = instance
     return instance

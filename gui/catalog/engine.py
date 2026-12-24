@@ -601,19 +601,6 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
                     except Exception:
                         pass
 
-        for frame_attr, m_key in (
-            ("frame_review", "review"),
-            ("frame_notes", "notes"),
-            ("frame_candidates", "candidates"),
-            ("frame_standard", "standard"),
-        ):
-            frm = getattr(self, frame_attr, None)
-            if frm:
-                try:
-                    frm.configure(border_width=0 if mode == m_key else 1)
-                except Exception:
-                    pass
-
         if mode == "review":
             EngineReviewMixin.trigger_engine_mode(self, "review")
         elif mode == "notes":

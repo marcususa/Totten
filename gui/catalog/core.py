@@ -32,7 +32,7 @@ class CatalogAnalysis(
     Absorbs the complete layout grid, tree view navigation, board management, PGN state handling, and engine analysis modes.
     """
 
-    def __init__(self, parent, filename=None, initial_games=None, *args, **kwargs):
+    def __init__(self, parent, filename=None, initial_games=None, target_game=None, active_index=None, *args, **kwargs):
         super().__init__(parent, fg_color=THEME["bg_panel"], corner_radius=0, *args, **kwargs)
 
         self.filename = filename or "personal_catalog.pgn"
@@ -41,6 +41,15 @@ class CatalogAnalysis(
             initial_games = state.catalog_state.get("active_games")
 
         self.game_list = list(initial_games) if initial_games else []
+        self._workspace_state = state.catalog_state
+        if self.game_list:
+            state.catalog_state["active_games"] = self.game_list
+        self._initial_active_game = (
+            target_game if target_game is not None else state.catalog_state.get("active_focus")
+        )
+        self._initial_active_index = (
+            active_index if active_index is not None else state.catalog_state.get("active_index", 0)
+        )
         self.current_game = None
         self.board_node = None
         self.preview_lookup = {}
@@ -223,11 +232,17 @@ class CatalogAnalysis(
         if not games_list:
             return
 
-        self.game_list = games_list
+        self.game_list = list(games_list)
+        state.catalog_state["active_games"] = self.game_list
+        target_game, _ = state.resolve_active_selection(
+            self.game_list,
+            focused_game if focused_game is not None else state.catalog_state.get("active_focus"),
+            state.catalog_state.get("active_index", 0),
+        )
         if hasattr(self, "populate_catalog_tree"):
-            self.populate_catalog_tree(self.game_list)
+            self.populate_catalog_tree(self.game_list, active_game=target_game)
 
-        target_game = focused_game if focused_game else games_list[0]
+        target_game = target_game or games_list[0]
         if hasattr(self, "load_game"):
             self.current_game = target_game
             self.active_game = target_game
@@ -248,12 +263,11 @@ class CatalogAnalysis(
 
         if self.game_list:
             if hasattr(self, "pgn_tree"):
-                active_game = None
-                if hasattr(state, "catalog_state") and "active_index" in state.catalog_state:
-                    idx = state.catalog_state.get("active_index", 0)
-                    if 0 <= idx < len(self.game_list):
-                        active_game = self.game_list[idx]
-
+                active_game, _ = state.resolve_active_selection(
+                    self.game_list,
+                    self._initial_active_game,
+                    self._initial_active_index,
+                )
                 self.populate_catalog_tree(self.game_list, active_game=active_game)
             return
 
@@ -303,7 +317,12 @@ class CatalogAnalysis(
             state.all_games = source_games
 
         if self.game_list and hasattr(self, "pgn_tree"):
-            self.populate_catalog_tree(self.game_list)
+            active_game, _ = state.resolve_active_selection(
+                self.game_list,
+                self._initial_active_game,
+                self._initial_active_index,
+            )
+            self.populate_catalog_tree(self.game_list, active_game=active_game)
 
     def populate_catalog_tree(self, games_to_display, active_game=None, load_game=True):
         """Populates the tree view with the provided list of catalog games."""

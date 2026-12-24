@@ -168,16 +168,6 @@ class AnalysisLayoutMixin:
             if hasattr(self, "trigger_engine_mode"):
                 self.trigger_engine_mode(mode_to_trigger)
 
-        def on_btn_enter(btn, mode, frm):
-            current_selected = getattr(self, "active_engine_mode", getattr(self, "_selected_mode_button", None))
-            if current_selected != mode:
-                frm.configure(border_width=0)
-
-        def on_btn_leave(btn, mode, frm):
-            current_selected = getattr(self, "active_engine_mode", getattr(self, "_selected_mode_button", None))
-            if current_selected != mode:
-                frm.configure(border_width=1)
-
         def init_buttons_ui():
             for widget in self.row_analysis_btns.winfo_children():
                 widget.destroy()
@@ -195,7 +185,8 @@ class AnalysisLayoutMixin:
             def create_compact_mode_button(text, mode_key=None, is_action=False):
                 frm = ctk.CTkFrame(
                     self.row_analysis_btns, fg_color="transparent", corner_radius=btn_corner,
-                    border_width=0 if is_action and self._engine_running else 1, border_color=border_color
+                    border_width=(0 if self._engine_running else 1) if is_action else 0,
+                    border_color=border_color
                 )
                 frm.pack(side="left", padx=2, pady=0)
 
@@ -222,9 +213,16 @@ class AnalysisLayoutMixin:
                             else lambda m=mode_key: set_analysis_mode(m)
                         )
                     )
-                    btn.bind("<Enter>", lambda e, b=btn, m=mode_key, f=frm: on_btn_enter(b, m, f))
-                    btn.bind("<Leave>", lambda e, b=btn, m=mode_key, f=frm: on_btn_leave(b, m, f))
-
+                    btn.bind(
+                        "<FocusIn>",
+                        lambda event, frame=frm: frame.configure(border_width=1),
+                        add="+",
+                    )
+                    btn.bind(
+                        "<FocusOut>",
+                        lambda event, frame=frm: frame.configure(border_width=0),
+                        add="+",
+                    )
                     if mode_key == "review":
                         self.btn_review, self.frame_review = btn, frm
                     elif mode_key == "notes":

@@ -86,12 +86,12 @@ class AnalysisDataMixin:
         self._selected_mode_button = selected_mode
 
         buttons_map = {
-            "review": (getattr(self, "btn_review", None), getattr(self, "frame_review", None)),
-            "candidates": (getattr(self, "btn_candidates", None), getattr(self, "frame_candidates", None)),
-            "standard": (getattr(self, "btn_standard", None), getattr(self, "frame_standard", None))
+            "review": getattr(self, "btn_review", None),
+            "candidates": getattr(self, "btn_candidates", None),
+            "standard": getattr(self, "btn_standard", None),
         }
 
-        for m, (btn, frm) in buttons_map.items():
+        for m, btn in buttons_map.items():
             is_selected = (selected_mode == m)
             if btn is not None:
                 try:
@@ -100,10 +100,5 @@ class AnalysisDataMixin:
                     )
                     if not is_selected and hasattr(btn, "_on_leave"):
                         btn._on_leave(None)
-                except Exception:
-                    pass
-            if frm is not None:
-                try:
-                    frm.configure(border_width=0 if is_selected else 1)
                 except Exception:
                     pass

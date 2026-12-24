@@ -368,7 +368,7 @@ class AnalysisSearchMixin:
 
         import gui.app_state as state
         if hasattr(state, "catalog_state") and isinstance(state.catalog_state, dict):
-            state.catalog_state["active_focus"] = game_node
+            state.record_active_selection(state.catalog_state, game_node)
 
         if hasattr(self, "_update_active_boards") and hasattr(self.current_node, "board"):
             self.current_board = self.current_node.board()
