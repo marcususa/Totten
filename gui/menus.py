@@ -239,6 +239,11 @@ def create_menu(app):
     file_menu.add_command(label="Import PGN...", command=handle_import_pgn)
     file_menu.add_command(label="Import FEN...", command=handle_import_fen)
     file_menu.add_command(label="Clear Catalog", command=handle_clear_catalog)
+    file_menu.add_separator()
+    file_menu.add_command(
+        label="Sync to GitHub...",
+        command=lambda: _open_github_sync_dialog(app),
+    )
     file_menu.add_command(label="Exit", command=app.quit)
     menubar.add_cascade(label="File", menu=file_menu)
 
@@ -272,3 +277,9 @@ def create_menu(app):
     menubar.add_cascade(label="Help", menu=help_menu)
 
     return menubar
+
+
+def _open_github_sync_dialog(app):
+    from gui.github_sync import open_github_sync_dialog
+
+    open_github_sync_dialog(app)

@@ -2,6 +2,10 @@
 
 Totten is a chess program that catalogs imported games. It catalogs these games based on the ECO, opening, and variation. The Mixed Collections feature allows you to create "playlists" of games you can analyze. Engine options and patterns features analyze and evaluate selected games.
 
+## GitHub sync
+
+Choose **File → Sync to GitHub...**, enter the URL of an empty GitHub repository you control, and save it as the sync destination. Git authentication uses your configured Git credential manager or SSH key. The sync window previews local changes before you confirm; it commits those changes, rebases on the remote branch, and pushes. Review the preview carefully: catalog, PGN, and preference files may contain personal data.
+
 Future development will include the exploration of relationships between chess patterns and music theory.
 
 If interested or you have any questions, you can reach out to me at the following email address.
