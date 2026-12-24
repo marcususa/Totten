@@ -129,7 +129,9 @@ class Totten(ctk.CTk):
             self.show_workspace(
                 "mixed_analysis",
                 initial_games=state.mixed_state.get("active_games"),
-                filename=state.mixed_state.get("current_filename")
+                filename=state.mixed_state.get("current_filename"),
+                active_focus=state.mixed_state.get("active_focus"),
+                active_index=state.mixed_state.get("active_index")
             )
         elif target_view == "patterns_analysis":
             initial_games = kwargs.get("initial_games") or state.patterns_state.get("active_games")
@@ -303,7 +305,9 @@ class Totten(ctk.CTk):
                 state.mixed_workspace = MixedAnalysis(
                     self,
                     initial_games=initial_games,
-                    filename=filename
+                    filename=filename,
+                    active_focus=kwargs.get("active_focus", state.mixed_state.get("active_focus")),
+                    active_index=kwargs.get("active_index", state.mixed_state.get("active_index")),
                 )
             except TypeError:
                 state.mixed_workspace = MixedAnalysis(self)
