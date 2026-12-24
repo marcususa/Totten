@@ -22,7 +22,7 @@ from .theme_data import (
     DEFAULTS_FILE,
     _load_json_dict,
 )
-from .theme_contrast import ensure_theme_contrast
+from .theme_contrast import darken_medium_border_ring, ensure_theme_contrast
 from . import theme_view
 import gui.app_state as state
 
@@ -283,6 +283,7 @@ class ThemeChooserWindow(ThemeMixerSection):
                 tiers = AVAILABLE_THEMES.get(hue, {})
                 if tiers:
                     tier_data = list(tiers.values())[0]
+            tier_data = darken_medium_border_ring(tier_data, tier)
 
             mixer_state = {
                 "color1_hue": hue,
@@ -356,6 +357,10 @@ class ThemeChooserWindow(ThemeMixerSection):
                     )
                 mixed_tier[var] = val
 
+            ring_tier = (
+                c1_tier if self.var_columns.get("border_ring") == 2 else c2_tier
+            )
+            mixed_tier = darken_medium_border_ring(mixed_tier, ring_tier)
             mixed_tier = ensure_theme_contrast(mixed_tier)
 
             theme_entry = {
