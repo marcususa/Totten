@@ -1,5 +1,6 @@
 import customtkinter as ctk
 from core.constants import THEME
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 
 class AddCategoryDialog(ctk.CTkToplevel):
@@ -204,7 +205,8 @@ class GameSelectionDialog(ctk.CTkToplevel):
             self,
             width=460,
             height=270,
-            fg_color=THEME["bg_surface"]
+            fg_color=THEME["bg_surface"],
+            **ctk_scrollable_frame_scrollbar_options(THEME["bg_surface"]),
         )
         self.scroll_frame.pack(padx=20, pady=5, fill="both", expand=True)
 

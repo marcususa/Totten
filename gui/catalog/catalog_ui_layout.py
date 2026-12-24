@@ -3,6 +3,7 @@ import io
 import chess.pgn
 from core.constants import THEME
 import gui.app_state as state
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 
 def _bind_rounded_pill_hover(container, children, normal_fg, hover_fg, on_click=None):
@@ -50,9 +51,9 @@ class CatalogUIMixin:
         self.master_container = ctk.CTkFrame(
             self.panel,
             fg_color=THEME.get("bg_panel"),
-            corner_radius=6,
+            corner_radius=8,
             border_color=THEME.get("border_color"),
-            border_width=1
+            border_width=2
         )
         self.master_container.grid(row=0, column=0, sticky="nsew", padx=1, pady=1)
         self.master_container.grid_rowconfigure(2, weight=1)
@@ -150,8 +151,7 @@ class CatalogUIMixin:
         self.cards_scroll_frame = ctk.CTkScrollableFrame(
             self.master_container,
             fg_color=THEME.get("bg_panel"),
-            scrollbar_button_color=THEME.get("btn_initial"),
-            scrollbar_button_hover_color=THEME.get("btn_hover"),
+            **ctk_scrollable_frame_scrollbar_options(THEME.get("bg_panel")),
             corner_radius=6,
             border_color=THEME.get("border_color"),
             border_width=1

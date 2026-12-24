@@ -307,16 +307,11 @@ class EngineNotesMixin:
                 stop_fn()
 
         self.set_notes_enabled(getattr(self, "_notes_enabled", False))
-        for frm in self._get_notes_frames():
-            try:
-                frm.configure(border_width=1)
-            except (AttributeError, RuntimeError, ValueError):
-                pass
 
     def _apply_mode_button_visuals(self):
         """
         Updates Review, Standard, and Notes buttons so:
-        - Active mode gets btn_hover and border_width=0
+        - Active mode gets btn_hover
         - Most recently completed mode for the current game gets an 'inactive'
           completed look when not currently running
         - Notes stays in btn_hover while active_engine_mode == "notes", otherwise
@@ -340,17 +335,6 @@ class EngineNotesMixin:
                     btn.configure(fg_color=color)
                     if active_mode != mode_key and hasattr(btn, "_on_leave"):
                         btn._on_leave(None)
-                except (AttributeError, RuntimeError, ValueError):
-                    pass
-
-        for frame_attr, m_key in (
-            ("frame_review", "review"),
-            ("frame_standard", "standard"),
-        ):
-            frm = getattr(self, frame_attr, None)
-            if frm is not None:
-                try:
-                    frm.configure(border_width=0 if active_mode == m_key else 1)
                 except (AttributeError, RuntimeError, ValueError):
                     pass
 
@@ -391,7 +375,6 @@ class EngineNotesMixin:
                         frm.pack(**pack_options)
                 elif frm.winfo_manager() == "pack":
                     frm.pack_forget()
-                frm.configure(border_width=0 if is_notes_active else 1)
             except (AttributeError, RuntimeError, ValueError):
                 pass
 

@@ -3,6 +3,7 @@ from tkinter import ttk
 from gui.chess_board import ChessBoardWidget
 from core.constants import THEME, LAYOUT
 from gui.theme_contrast import ensure_foreground_contrast
+from gui.scrollbar_theme import create_ttk_scrollbar, ctk_textbox_scrollbar_options
 
 
 class AnalysisLayoutMixin:
@@ -102,7 +103,7 @@ class AnalysisLayoutMixin:
 
         self.left_board_panel = ctk.CTkFrame(
             self.left_pane_container, fg_color=THEME["bg_panel"], corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_ring", THEME["bg_surface"])
         )
         self.left_board_panel.pack(side="top", anchor="w", fill="none", expand=False, padx=0, pady=(0, 5))
@@ -130,7 +131,7 @@ class AnalysisLayoutMixin:
         self.engine_results_container_frame = ctk.CTkFrame(
             self.left_pane_container, fg_color=THEME["bg_panel"],
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_ring", THEME["bg_surface"])
         )
         self.engine_results_container_frame.pack(side="top", fill="both", expand=True, padx=0, pady=0)
@@ -300,7 +301,8 @@ class AnalysisLayoutMixin:
             text_color=THEME["text_primary"],
             font=ctk.CTkFont(family="Arial", size=11),
             wrap="word",
-            height=LAYOUT["pv_box_height"]
+            height=LAYOUT["pv_box_height"],
+            **ctk_textbox_scrollbar_options(),
         )
 
         self.pv_textbox._textbox.configure(font=("Arial", 11), highlightthickness=0, takefocus=0, wrap="word")
@@ -321,7 +323,7 @@ class AnalysisLayoutMixin:
 
         self.top_catalog_panel = ctk.CTkFrame(
             self.right_analysis_panel, fg_color=THEME["bg_panel"], corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_ring", THEME["bg_surface"])
         )
         self.top_catalog_panel.grid(row=0, column=0, sticky="nsew", padx=0, pady=(0, 8))
@@ -365,10 +367,7 @@ class AnalysisLayoutMixin:
         self.tree_frame = ctk.CTkFrame(self.top_catalog_panel, fg_color="transparent")
         self.tree_frame.pack(fill="both", expand=True, padx=2, pady=2)
 
-        self.pgn_scrollbar = ttk.Scrollbar(
-            self.tree_frame,
-            orient="vertical"
-        )
+        self.pgn_scrollbar = create_ttk_scrollbar(self.tree_frame, orient="vertical")
         self.pgn_scrollbar.pack(side="right", fill="y", padx=(2, 0), pady=0)
 
         self.pgn_tree = ttk.Treeview(
@@ -412,7 +411,7 @@ class AnalysisLayoutMixin:
         self.analysis_container_frame = ctk.CTkFrame(
             self.right_analysis_panel, fg_color=THEME["bg_panel"],
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_ring", THEME["bg_surface"])
         )
         self.analysis_container_frame.grid(row=1, column=0, sticky="nsew", padx=0, pady=(0, 8))
@@ -550,7 +549,8 @@ class AnalysisLayoutMixin:
             text_color=THEME["text_primary"],
             font=ctk.CTkFont(family="Arial", size=11),
             wrap="word",
-            height=LAYOUT["analysis_box_height"]
+            height=LAYOUT["analysis_box_height"],
+            **ctk_textbox_scrollbar_options(),
         )
 
         self.analysis_textbox._textbox.configure(font=("Arial", 11), highlightthickness=0, takefocus=0, wrap="word")
@@ -588,7 +588,8 @@ class AnalysisLayoutMixin:
             text_color=THEME["text_primary"],
             font=ctk.CTkFont(family="Arial", size=11),
             wrap="word",
-            height=70
+            height=70,
+            **ctk_textbox_scrollbar_options(),
         )
         self.pgn_data_text._textbox.configure(font=("Arial", 11), highlightthickness=0, takefocus=0)
         self.pgn_data_text.pack(fill="both", expand=True, padx=8, pady=(0, 8))

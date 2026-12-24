@@ -8,6 +8,7 @@ import customtkinter as ctk
 import gui.app_state as state
 import gui.calendar_workspace
 from core.constants import THEME
+from gui.scrollbar_theme import ctk_textbox_scrollbar_options
 
 
 def _theme_color(key, fallback_key="text_primary"):
@@ -147,6 +148,7 @@ class Sidebar(ctk.CTkFrame):
             border_color=_theme_color("border_color", "btn_initial"),
             border_width=1,
             wrap="word",
+            **ctk_textbox_scrollbar_options(),
         )
         self.txt_qeval_moves.pack(fill="x", padx=4, pady=(10, 4))
 

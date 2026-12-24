@@ -33,13 +33,23 @@ class PatternsAnalysis(
         import gui.app_state as state
         self.filename = filename or "personal_catalog.pgn"
 
-        if not initial_games and hasattr(state, "catalog_state"):
-            initial_games = state.catalog_state.get("active_games")
+        patterns_state = state.patterns_state if isinstance(getattr(state, "patterns_state", None), dict) else {}
+        if not initial_games:
+            initial_games = patterns_state.get("active_games")
 
         if not initial_games and hasattr(state, "all_games"):
             initial_games = state.all_games
 
         self.game_list = list(initial_games) if initial_games else []
+        self._workspace_state = patterns_state
+        self._initial_active_game = (
+            target_game if target_game is not None else patterns_state.get("active_focus")
+        )
+        self._initial_active_index = (
+            active_index if active_index is not None else patterns_state.get("active_index", 0)
+        )
+        if self.game_list:
+            patterns_state["active_games"] = self.game_list
         self._calculation_source_games = list(self.game_list)
         self.current_game = None
         self.board_node = None
@@ -77,7 +87,12 @@ class PatternsAnalysis(
 
         # 3. Load initial game
         if self.game_list and hasattr(self, "load_game"):
-            self.load_game(self.game_list[0])
+            selected_game, _ = state.resolve_active_selection(
+                self.game_list,
+                self._initial_active_game,
+                self._initial_active_index,
+            )
+            self.load_game(selected_game)
 
         # 4. Board widget bindings
         if hasattr(self, "board_widget") and self.board_widget:
@@ -95,11 +110,7 @@ class PatternsAnalysis(
     def _safe_load_game(self, game_node, category_source=None):
         if category_source and category_source != "patterns":
             return
-        import gui.app_state as state_ref
-        if hasattr(state_ref, "patterns_state"):
-            state_ref.patterns_state["active_index"] = 0
-            state_ref.patterns_state["active_focus"] = None
-        self._auto_select_first_game(retries=10)
+        self.load_game(game_node, category_source=category_source)
 
     def _auto_select_first_game(self, retries=10):
         if hasattr(self, "pgn_tree") and self.pgn_tree:
@@ -136,20 +147,21 @@ class PatternsAnalysis(
 def create_workspace(master, initial_games=None, **kwargs):
     import gui.app_state as state_mod
 
+    patterns_state = getattr(state_mod, "patterns_state", {})
     if initial_games is None:
         initial_games = (
-            getattr(state_mod, "catalog_state", {}).get("active_games") or
+            patterns_state.get("active_games") or
             getattr(state_mod, "active_group_games", None) or
             getattr(state_mod, "active_search_results", None) or
             getattr(state_mod, "active_category_source", None) or
             getattr(state_mod, "all_games", None)
         )
 
-    active_index = kwargs.get("active_index", getattr(state_mod, "catalog_state", {}).get("active_index", 0))
+    active_index = kwargs.get("active_index", patterns_state.get("active_index", 0))
 
     defocus = (
         kwargs.get("target_game") or
-        getattr(state_mod, "catalog_state", {}).get("active_focus") or
+        patterns_state.get("active_focus") or
         getattr(state_mod, "active_focus_game", None)
     )
 

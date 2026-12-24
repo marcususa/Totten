@@ -9,6 +9,7 @@ from gui.sidebar import toggle_sidebar
 from gui.theme_chooser import ThemeChooserWindow
 from gui.theme_editor_layout import ThemeEditorWindow
 from gui.theme_boards import ThemeBoardsWindow
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 # Import your core constants for centralized theming
 try:
@@ -200,7 +201,8 @@ def show_about_dialog():
 
     scroll_frame = ctk.CTkScrollableFrame(
         card, width=400, height=140,
-        fg_color=THEME.get("bg_surface", "#1e293b")
+        fg_color=THEME.get("bg_surface", "#1e293b"),
+        **ctk_scrollable_frame_scrollbar_options(THEME.get("bg_surface")),
     )
     scroll_frame.pack(pady=2, padx=10, fill="x", expand=False)
 

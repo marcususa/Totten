@@ -3,6 +3,8 @@ from pathlib import Path
 from tkinter import messagebox
 import customtkinter as ctk
 from PIL import Image, ImageTk
+from core.constants import THEME
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 from .theme_data import (
     load_user_data,
@@ -108,7 +110,11 @@ class ThemeBoardsWindow(ctk.CTkToplevel):
         outer_frame = ctk.CTkFrame(self, fg_color="transparent")
         outer_frame.pack(fill="both", expand=True, padx=12, pady=12)
 
-        self.scroll_frame = ctk.CTkScrollableFrame(outer_frame, fg_color="transparent")
+        self.scroll_frame = ctk.CTkScrollableFrame(
+            outer_frame,
+            fg_color="transparent",
+            **ctk_scrollable_frame_scrollbar_options(THEME.get("bg_panel")),
+        )
         self.scroll_frame.pack(fill="both", expand=True)
 
         # 1. Custom Full Board Themes

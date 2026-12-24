@@ -10,6 +10,7 @@ from core.constants import THEME
 from core.db_backend import get_db_path
 from gui.patterns.patterns_slider_logic import PatternsSliderLogicMixin
 from gui.patterns.patterns_loader import PatternsLoaderMixin
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 
 def _theme_text_color():
@@ -92,9 +93,9 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
         self.unified_toolbar_ring = ctk.CTkFrame(
             self.master_container,
             fg_color=surface_bg,
-            corner_radius=6,
+            corner_radius=8,
             border_color=border_col,
-            border_width=1,
+            border_width=2,
         )
         self.unified_toolbar_ring.grid(
             row=0, column=0, sticky="ew", padx=(6, 6), pady=(5, 3)
@@ -187,7 +188,11 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
         self._build_piece_tray()
 
         self.cards_scroll_frame = ctk.CTkScrollableFrame(
-            self.master_container, fg_color=panel_bg, corner_radius=0, border_width=0
+            self.master_container,
+            fg_color=panel_bg,
+            **ctk_scrollable_frame_scrollbar_options(panel_bg),
+            corner_radius=0,
+            border_width=0,
         )
         self.cards_scroll_frame.grid(
             row=1, column=0, sticky="nsew", padx=6, pady=(0, 5)
@@ -232,7 +237,7 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
                 self.cards_scroll_frame,
                 fg_color=theme.get("bg", surface_bg),
                 border_color=theme.get("border", border_col),
-                border_width=1,
+                border_width=2,
                 corner_radius=8,
             )
             tier_frame.pack(fill="x", expand=True, padx=2, pady=6)
@@ -267,8 +272,8 @@ class PatternsWorkspace(ctk.CTkFrame, PatternsSliderLogicMixin, PatternsLoaderMi
                         preview_container,
                         fg_color=panel_bg,
                         border_color=border_col,
-                        border_width=1,
-                        corner_radius=6,
+                        border_width=2,
+                        corner_radius=8,
                         height=36,
                     )
                     row_container.pack(fill="x", padx=2, pady=(3, 4))

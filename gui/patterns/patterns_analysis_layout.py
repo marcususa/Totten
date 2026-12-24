@@ -2,9 +2,35 @@ import customtkinter as ctk
 from tkinter import ttk
 from gui.chess_board import ChessBoardWidget
 from core.constants import THEME, LAYOUT
+from gui.scrollbar_theme import create_ttk_scrollbar, ctk_textbox_scrollbar_options
 
 class PatternsAnalysisLayoutMixin:
     """Mixin class to handle the complete CustomTkinter layout and widget instantiation for analysis views."""
+
+    def _update_pattern_mode_buttons(self):
+        buttons_map = {
+            "white_patterns_mode": getattr(self, "btn_white", None),
+            "black_patterns_mode": getattr(self, "btn_black", None),
+            "opening_pattern_mode": getattr(self, "btn_opening", None),
+            "calculation_pattern_mode": getattr(self, "btn_calculation", None),
+        }
+        for mode, button in buttons_map.items():
+            if button is not None:
+                button.configure(
+                    fg_color=(
+                        THEME["btn_hover"]
+                        if self._selected_mode_button == mode
+                        else THEME["btn_initial"]
+                    )
+                )
+
+    def _set_pattern_analysis_mode(self, mode):
+        self._selected_mode_button = mode
+        self._active_engine_mode = mode
+        self.active_engine_mode = mode
+        self._update_pattern_mode_buttons()
+        if hasattr(self, "trigger_engine_mode"):
+            self.trigger_engine_mode(mode)
 
     def init_layout(self):
         import gui.app_state as state
@@ -23,7 +49,7 @@ class PatternsAnalysisLayoutMixin:
         self.left_pane_container.grid(row=0, column=0, sticky="nsew", padx=(0, 10), pady=0)
 
         self.left_board_panel = ctk.CTkFrame(self.left_pane_container, fg_color=THEME["bg_panel"], corner_radius=8,
-                                             border_width=1,
+                                             border_width=2,
                                              border_color=THEME.get("border_color", THEME["bg_surface"]))
         self.left_board_panel.pack(side="top", anchor="w", fill="none", expand=False, padx=0, pady=(0, 5))
 
@@ -47,7 +73,7 @@ class PatternsAnalysisLayoutMixin:
 
         self.engine_results_container_frame = ctk.CTkFrame(self.left_pane_container, fg_color=THEME["bg_panel"],
                                                            corner_radius=8,
-                                                           border_width=1,
+                                                           border_width=2,
                                                            border_color=THEME.get("border_color", THEME["bg_surface"]))
         self.engine_results_container_frame.pack(side="top", fill="both", expand=True, padx=0, pady=0)
 
@@ -79,36 +105,15 @@ class PatternsAnalysisLayoutMixin:
                 self.toggle_engine_action()
 
         def set_analysis_mode(mode):
-            self._selected_mode_button = mode
-            self._active_engine_mode = mode
-            self.active_engine_mode = mode
-            update_analysis_buttons_state()
-            if hasattr(self, "trigger_engine_mode"):
-                self.trigger_engine_mode(mode)
+            self._set_pattern_analysis_mode(mode)
 
-        def update_analysis_buttons_state():
-            buttons_map = {
-                "white_patterns_mode": (self.btn_white, self.frame_white),
-                "black_patterns_mode": (self.btn_black, self.frame_black),
-                "opening_pattern_mode": (self.btn_opening, self.frame_opening),
-                "calculation_pattern_mode": (self.btn_calculation, self.frame_calculation)
-            }
-            for m, (btn, frm) in buttons_map.items():
-                is_selected = (self._selected_mode_button == m)
-                btn.configure(
-                    fg_color=THEME["btn_hover"] if is_selected else THEME["btn_initial"]
-                )
-                frm.configure(border_width=0 if is_selected else 1)
-
-        def on_btn_enter(btn, mode, frm):
+        def on_btn_enter(btn, mode):
             if self._selected_mode_button != mode:
                 btn.configure(fg_color=THEME["btn_hover"])
-                frm.configure(border_width=0)
 
-        def on_btn_leave(btn, mode, frm):
+        def on_btn_leave(btn, mode):
             if self._selected_mode_button != mode:
                 btn.configure(fg_color=THEME["btn_initial"])
-                frm.configure(border_width=1)
 
         def init_buttons_ui():
             for widget in self.row_analysis_btns.winfo_children():
@@ -140,7 +145,7 @@ class PatternsAnalysisLayoutMixin:
             def create_mode_button(text, width, mode_key):
                 frm = ctk.CTkFrame(
                     self.row_analysis_btns, fg_color="transparent", corner_radius=btn_corner,
-                    border_width=1, border_color=border_color
+                    border_width=0, border_color=border_color
                 )
                 frm.pack(side="left", padx=2)
                 btn = ctk.CTkButton(
@@ -149,8 +154,18 @@ class PatternsAnalysisLayoutMixin:
                     text_color=text_color, font=btn_font,
                     command=lambda: set_analysis_mode(mode_key)
                 )
-                btn.bind("<Enter>", lambda e, b=btn, m=mode_key, f=frm: on_btn_enter(b, m, f))
-                btn.bind("<Leave>", lambda e, b=btn, m=mode_key, f=frm: on_btn_leave(b, m, f))
+                btn.bind("<Enter>", lambda e, b=btn, m=mode_key: on_btn_enter(b, m))
+                btn.bind("<Leave>", lambda e, b=btn, m=mode_key: on_btn_leave(b, m))
+                btn.bind(
+                    "<FocusIn>",
+                    lambda event, frame=frm: frame.configure(border_width=1),
+                    add="+",
+                )
+                btn.bind(
+                    "<FocusOut>",
+                    lambda event, frame=frm: frame.configure(border_width=0),
+                    add="+",
+                )
                 btn.pack()
                 return btn, frm
 
@@ -190,7 +205,7 @@ class PatternsAnalysisLayoutMixin:
 
         # --- Row 0: Top Catalog Panel ---
         self.top_catalog_panel = ctk.CTkFrame(self.right_analysis_panel, fg_color=THEME["bg_panel"], corner_radius=8,
-                                              border_width=1,
+                                              border_width=2,
                                               border_color=THEME.get("border_color", THEME["bg_surface"]))
         self.top_catalog_panel.grid(row=0, column=0, sticky="nsew", padx=0, pady=(0, 8))
 
@@ -233,7 +248,7 @@ class PatternsAnalysisLayoutMixin:
         self.tree_frame = ctk.CTkFrame(self.top_catalog_panel, fg_color="transparent")
         self.tree_frame.pack(fill="both", expand=True, padx=2, pady=2)
 
-        self.pgn_scrollbar = ttk.Scrollbar(self.tree_frame, orient="vertical")
+        self.pgn_scrollbar = create_ttk_scrollbar(self.tree_frame, orient="vertical")
         self.pgn_scrollbar.pack(side="right", fill="y", padx=(2, 0), pady=0)
 
         self.pgn_tree = ttk.Treeview(
@@ -269,7 +284,7 @@ class PatternsAnalysisLayoutMixin:
             self.right_analysis_panel,
             fg_color=THEME["bg_panel"],
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_color", THEME["bg_surface"])
         )
         self.analysis_container_frame.grid(row=1, column=0, sticky="nsew", padx=0, pady=(0, 8))
@@ -291,7 +306,8 @@ class PatternsAnalysisLayoutMixin:
             text_color=THEME["text_primary"],
             font=ctk.CTkFont(family="Arial", size=11),
             wrap="word",
-            height=LAYOUT["analysis_box_height"]
+            height=LAYOUT["analysis_box_height"],
+            **ctk_textbox_scrollbar_options(),
         )
 
         self.analysis_textbox._textbox.configure(font=("Arial", 11), highlightthickness=0, takefocus=0, wrap="word")
@@ -302,7 +318,7 @@ class PatternsAnalysisLayoutMixin:
             self.right_analysis_panel,
             fg_color=THEME["bg_panel"],
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_color", THEME["bg_surface"])
         )
         self.pgn_data_panel.grid(row=2, column=0, sticky="nsew", padx=0, pady=0)
@@ -337,7 +353,8 @@ class PatternsAnalysisLayoutMixin:
             text_color=THEME["text_primary"],
             font=ctk.CTkFont(family="Arial", size=11),
             wrap="word",
-            height=70
+            height=70,
+            **ctk_textbox_scrollbar_options(),
         )
         self.pgn_data_text._textbox.configure(font=("Arial", 11), highlightthickness=0, takefocus=0)
         self.pgn_data_text.pack(fill="both", expand=True, padx=8, pady=(0, 8))

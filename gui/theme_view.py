@@ -88,9 +88,9 @@ def populate_variable_lists(window):
         group_frame = ctk.CTkFrame(
             target_frame,
             fg_color=SURFACE_BG,
-            border_width=1,
+            border_width=2,
             border_color=NEUTRAL_RING,
-            corner_radius=6,
+            corner_radius=8,
         )
         group_frame.pack(fill="x", pady=(4, 6), padx=1)
 
@@ -163,9 +163,9 @@ def populate_variable_lists(window):
                 ind_row = ctk.CTkFrame(
                     other_frame,
                     fg_color=SURFACE_BG,
-                    border_width=1,
+                    border_width=2,
                     border_color=NEUTRAL_RING,
-                    corner_radius=4,
+                    corner_radius=8,
                 )
                 ind_row.pack(fill="x", pady=(2, 4), padx=1)
 

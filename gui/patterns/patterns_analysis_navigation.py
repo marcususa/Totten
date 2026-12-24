@@ -13,12 +13,12 @@ class PatternsAnalysisNavigationMixin:
     def load_catalog_data(self):
         if self.game_list:
             if hasattr(self, "pgn_tree"):
-                active_game = None
-                if hasattr(state, "catalog_state") and "active_index" in state.catalog_state:
-                    idx = state.catalog_state.get("active_index", 0)
-                    if 0 <= idx < len(self.game_list):
-                        active_game = self.game_list[idx]
-
+                patterns_state = getattr(state, "patterns_state", {})
+                active_game, _ = state.resolve_active_selection(
+                    self.game_list,
+                    getattr(self, "_initial_active_game", patterns_state.get("active_focus")),
+                    getattr(self, "_initial_active_index", patterns_state.get("active_index", 0)),
+                )
                 self.populate_catalog_tree(self.game_list, active_game=active_game)
             return
 
@@ -35,14 +35,22 @@ class PatternsAnalysisNavigationMixin:
                         source_games.append(g)
                 self.game_list = source_games
                 self._calculation_source_games = list(source_games)
+                if isinstance(getattr(state, "patterns_state", None), dict):
+                    state.patterns_state["active_games"] = self.game_list
                 if hasattr(state, "all_games"):
                     state.all_games = source_games
             except Exception as e:
                 print(f"[CATALOG ANALYSIS DEBUG] Error reading catalog file: {e}")
 
         if self.game_list and hasattr(self, "pgn_tree"):
-            self.populate_catalog_tree(self.game_list)
-            self.load_game(self.game_list[0])
+            patterns_state = getattr(state, "patterns_state", {})
+            active_game, _ = state.resolve_active_selection(
+                self.game_list,
+                getattr(self, "_initial_active_game", patterns_state.get("active_focus")),
+                getattr(self, "_initial_active_index", patterns_state.get("active_index", 0)),
+            )
+            self.populate_catalog_tree(self.game_list, active_game=active_game)
+            self.load_game(active_game)
 
     def populate_catalog_tree(self, games_to_display, active_game=None, preserve_order=False, select_first=True):
         if not hasattr(self, "pgn_tree") or not hasattr(self, "preview_lookup"):

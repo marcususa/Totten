@@ -47,6 +47,7 @@ class MixedAnalysis(
             active_index = state.mixed_state.get("active_index")
 
         self.filename = filename
+        self._workspace_state = state.mixed_state
         self.game_list = []
         self.current_game = None
         self.board_node = None
@@ -94,15 +95,11 @@ class MixedAnalysis(
         else:
             self.load_catalog_data()
 
+        if hasattr(state, "mixed_state"):
+            state.mixed_state["active_games"] = self.game_list
+
         if self.game_list and hasattr(self, "pgn_tree"):
             self.populate_catalog_tree(self.game_list, active_game=active_focus, active_index=active_index)
-
-        if hasattr(state, "mixed_state"):
-            state.mixed_state["active_games"] = None
-            state.mixed_state["active_focus"] = None
-            state.mixed_state["active_index"] = None
-            state.mixed_state["current_filename"] = None
-            state.mixed_state["active_engine_mode"] = None
 
         self._bind_engine_buttons()
         self._bind_search_triggers()
@@ -216,9 +213,15 @@ class MixedAnalysis(
         if not games_list:
             return
 
-        self.game_list = games_list
+        self.game_list = list(games_list)
+        state.mixed_state["active_games"] = self.game_list
+        selected_game, _ = state.resolve_active_selection(
+            self.game_list,
+            focused_game if focused_game is not None else state.mixed_state.get("active_focus"),
+            state.mixed_state.get("active_index", 0),
+        )
         if hasattr(self, "populate_catalog_tree"):
-            self.populate_catalog_tree(self.game_list, active_game=focused_game)
+            self.populate_catalog_tree(self.game_list, active_game=selected_game)
 
     def pop_out_board(self, *args, **kwargs):
         if hasattr(self, "board_widget") and self.board_widget and hasattr(self.board_widget, "toggle_popout"):
@@ -288,20 +291,14 @@ class MixedAnalysis(
             self.preview_lookup[item_id] = g
             item_ids.append(item_id)
 
-        target_idx = active_index
-        if target_idx is None and hasattr(state, "mixed_state"):
-            target_idx = state.mixed_state.get("active_index")
-
-        target_item = None
-        if target_idx is not None and 0 <= target_idx < len(item_ids):
-            target_item = item_ids[target_idx]
-        elif active_game is not None:
-            for iid, g in self.preview_lookup.items():
-                if g is active_game or g == active_game:
-                    target_item = iid
-                    break
-        elif item_ids:
-            target_item = item_ids[0]
+        if active_index is None and hasattr(state, "mixed_state"):
+            active_index = state.mixed_state.get("active_index")
+        _, target_idx = state.resolve_active_selection(
+            games_to_display,
+            active_game if active_game is not None else state.mixed_state.get("active_focus"),
+            active_index,
+        )
+        target_item = item_ids[target_idx] if target_idx is not None else None
 
         if target_item:
             self.pgn_tree.selection_set(target_item)
@@ -359,7 +356,7 @@ class MixedAnalysis(
         self._move1_user_edited = False
 
         if hasattr(state, "mixed_state") and isinstance(state.mixed_state, dict):
-            state.mixed_state["active_focus"] = game_node
+            state.record_active_selection(state.mixed_state, game_node)
 
         if hasattr(self, "_update_active_boards") and hasattr(self.current_node, "board"):
             self.current_board = self.current_node.board()

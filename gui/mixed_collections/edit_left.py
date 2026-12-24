@@ -3,6 +3,7 @@ import customtkinter as ctk
 import gui.app_state as state
 from core.constants import THEME
 from gui.mixed_collections.edit_constants import ToolTip
+from gui.scrollbar_theme import create_ttk_scrollbar
 
 
 class EditLeftMixin:
@@ -54,7 +55,7 @@ class EditLeftMixin:
             fg_color=THEME["bg_panel"],
             corner_radius=8,
             border_color=THEME["border_color"],
-            border_width=1,
+            border_width=2,
         )
         left_box.grid(row=0, column=0, sticky="nsew", padx=(8, 4), pady=8)
 
@@ -89,7 +90,7 @@ class EditLeftMixin:
         self.col_tree.bind("<<TreeviewSelect>>", self._on_tree_select)
         self.col_tree.bind("<Double-1>", self._on_tree_double_click)
 
-        col_scroll = ttk.Scrollbar(self.tree_frame, orient="vertical", command=self.col_tree.yview)
+        col_scroll = create_ttk_scrollbar(self.tree_frame, orient="vertical", command=self.col_tree.yview)
         self.col_tree.configure(yscrollcommand=col_scroll.set)
 
         self.col_tree.grid(row=0, column=0, sticky="nsew")
@@ -99,9 +100,9 @@ class EditLeftMixin:
         account_box = ctk.CTkFrame(
             left_box,
             fg_color=THEME["bg_surface"],
-            corner_radius=6,
+            corner_radius=8,
             border_color=THEME["border_color"],
-            border_width=1,
+            border_width=2,
         )
         account_box.grid(row=1, column=0, sticky="ew", padx=6, pady=(2, 6))
         account_box.grid_columnconfigure(0, weight=1)

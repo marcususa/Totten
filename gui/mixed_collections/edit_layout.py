@@ -1,6 +1,7 @@
 import customtkinter as ctk
 from tkinter import ttk
 from core.constants import THEME
+from gui.scrollbar_theme import create_ttk_scrollbar
 import gui.app_state as state
 
 
@@ -102,7 +103,7 @@ class EditLayoutMixin:
         # LEFT COLUMN: Split into Top (Table) and Bottom (Online Accounts)
         # ==========================================================
         left_box = ctk.CTkFrame(self, fg_color=THEME["bg_panel"], corner_radius=8, border_color=THEME["border_color"],
-                                border_width=1)
+                                border_width=2)
         left_box.grid(row=0, column=0, sticky="nsew", padx=(8, 4), pady=8)
 
         left_box.grid_rowconfigure(0, weight=20)
@@ -136,15 +137,15 @@ class EditLayoutMixin:
         self.col_tree.bind("<<TreeviewSelect>>", self._on_tree_select)
         self.col_tree.bind("<Double-1>", self._on_tree_double_click)
 
-        col_scroll = ttk.Scrollbar(self.tree_frame, orient="vertical", command=self.col_tree.yview)
+        col_scroll = create_ttk_scrollbar(self.tree_frame, orient="vertical", command=self.col_tree.yview)
         self.col_tree.configure(yscrollcommand=col_scroll.set)
 
         self.col_tree.grid(row=0, column=0, sticky="nsew")
         col_scroll.grid(row=0, column=1, sticky="ns", padx=(2, 0))
 
         # Bottom Half: Online Accounts Panel
-        account_box = ctk.CTkFrame(left_box, fg_color=THEME["bg_surface"], corner_radius=6,
-                                   border_color=THEME["border_color"], border_width=1)
+        account_box = ctk.CTkFrame(left_box, fg_color=THEME["bg_surface"], corner_radius=8,
+                                   border_color=THEME["border_color"], border_width=2)
         account_box.grid(row=1, column=0, sticky="nsew", padx=6, pady=(1, 4))
         account_box.grid_rowconfigure(0, weight=1)
         account_box.grid_columnconfigure(0, weight=1)
@@ -410,7 +411,7 @@ class EditLayoutMixin:
 
         self.cat_tree.bind("<<TreeviewSelect>>", _on_cat_tree_select)
 
-        cat_scroll = ttk.Scrollbar(cat_container, orient="vertical", command=self.cat_tree.yview)
+        cat_scroll = create_ttk_scrollbar(cat_container, orient="vertical", command=self.cat_tree.yview)
         self.cat_tree.configure(yscrollcommand=cat_scroll.set)
 
         self.cat_tree.grid(row=0, column=0, sticky="nsew")

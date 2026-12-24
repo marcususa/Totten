@@ -286,12 +286,6 @@ class EngineCandidateMixin:
                         btn.configure(fg_color=THEME.get("btn_hover", ""))
                     except Exception:
                         pass
-            if hasattr(self, "frame_candidates") and self.frame_candidates:
-                try:
-                    self.frame_candidates.configure(border_width=0)
-                except Exception:
-                    pass
-
         start_move = getattr(self, "_active_chunk_end", 0) + 1
         if start_move <= 1 or not hasattr(self, "candidate_rows") or not self.candidate_rows:
             start_move = 1

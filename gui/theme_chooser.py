@@ -22,6 +22,7 @@ from .theme_data import (
     DEFAULTS_FILE,
     _load_json_dict,
 )
+from .theme_contrast import ensure_theme_contrast
 from . import theme_view
 import gui.app_state as state
 
@@ -354,6 +355,8 @@ class ThemeChooserWindow(ThemeMixerSection):
                         or WINDOW_BG
                     )
                 mixed_tier[var] = val
+
+            mixed_tier = ensure_theme_contrast(mixed_tier)
 
             theme_entry = {
                 "label": f"{color1_hue} ({c1_tier}) + {color2_hue} ({c2_tier}) [Mixed]",

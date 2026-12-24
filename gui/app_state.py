@@ -29,6 +29,80 @@ patterns_state = {
     "source_origin": "patterns_workspace"
 }
 
+
+def _resolve_game_reference(game):
+    if isinstance(game, dict):
+        for key in ("game_object", "game", "game_obj", "node", "pgn", "item", "target_game"):
+            if game.get(key) is not None:
+                return _resolve_game_reference(game[key])
+
+    root = getattr(game, "root", None)
+    if callable(root):
+        try:
+            return root()
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            pass
+    return game
+
+
+def _same_game(first, second):
+    first = _resolve_game_reference(first)
+    second = _resolve_game_reference(second)
+    if first is second:
+        return True
+    try:
+        return first == second
+    except Exception:
+        return False
+
+
+def resolve_active_selection(games, focused_game=None, active_index=None):
+    """Returns a game's list entry and index, preferring focus over a saved index."""
+    games = list(games or [])
+    if not games:
+        return None, None
+
+    if focused_game is not None:
+        for index, game in enumerate(games):
+            if _same_game(game, focused_game):
+                return game, index
+
+    try:
+        index = int(active_index)
+    except (TypeError, ValueError):
+        index = 0
+    if not 0 <= index < len(games):
+        index = 0
+    return games[index], index
+
+
+def record_active_selection(workspace_state, game):
+    """Stores the focused game and its matching index in a workspace state bucket."""
+    if not isinstance(workspace_state, dict):
+        return None
+
+    games = workspace_state.get("active_games") or []
+    workspace_state["active_focus"] = game
+    if game is None:
+        return workspace_state.get("active_index")
+
+    for index, active_game in enumerate(games):
+        if _same_game(active_game, game):
+            workspace_state["active_focus"] = active_game
+            workspace_state["active_index"] = index
+            return index
+    return workspace_state.get("active_index")
+
+
+def _set_workspace_games(workspace_state, games_list, focused_game, source_origin):
+    cleaned = list(games_list)
+    selected_game, selected_index = resolve_active_selection(cleaned, focused_game, 0)
+    workspace_state["active_games"] = cleaned
+    workspace_state["active_focus"] = selected_game
+    workspace_state["active_index"] = selected_index
+    workspace_state["source_origin"] = source_origin
+
+
 # Active route tracking so theme refresh rebuilds ONLY the active workspace
 current_workspace_key = "analysis"
 current_workspace_kwargs = {}
@@ -95,10 +169,7 @@ def dispatch_to_catalog_analysis(games_list, focused_game=None):
         return False
 
     cleaned = list(games_list)
-    catalog_state["active_games"] = cleaned
-    catalog_state["active_focus"] = focused_game if focused_game in cleaned else cleaned[0]
-    catalog_state["active_index"] = cleaned.index(catalog_state["active_focus"])
-    catalog_state["source_origin"] = "search_catalog_workspace"
+    _set_workspace_games(catalog_state, cleaned, focused_game, "search_catalog_workspace")
 
     print(f"[APP STATE] Routed {len(cleaned)} games from search/catalog to Catalog Analysis.")
     _trigger_navigation("catalog_analysis")
@@ -112,10 +183,7 @@ def dispatch_to_mixed_analysis(games_list, focused_game=None):
         return False
 
     cleaned = list(games_list)
-    mixed_state["active_games"] = cleaned
-    mixed_state["active_focus"] = focused_game if focused_game in cleaned else cleaned[0]
-    mixed_state["active_index"] = cleaned.index(mixed_state["active_focus"])
-    mixed_state["source_origin"] = "edit_workspace"
+    _set_workspace_games(mixed_state, cleaned, focused_game, "edit_workspace")
 
     print(f"[APP STATE] Routed {len(cleaned)} games from edit workspace to Mixed Analysis.")
     _trigger_navigation("mixed_analysis")
@@ -129,10 +197,7 @@ def dispatch_to_patterns_analysis(games_list, focused_game=None):
         return False
 
     cleaned = list(games_list)
-    patterns_state["active_games"] = cleaned
-    patterns_state["active_focus"] = focused_game if focused_game in cleaned else cleaned[0]
-    patterns_state["active_index"] = cleaned.index(patterns_state["active_focus"])
-    patterns_state["source_origin"] = "patterns_workspace"
+    _set_workspace_games(patterns_state, cleaned, focused_game, "patterns_workspace")
 
     print(f"[APP STATE] Routed {len(cleaned)} games from patterns workspace to Patterns Analysis.")
     _trigger_navigation("patterns_analysis")

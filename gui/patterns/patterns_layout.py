@@ -7,6 +7,7 @@ from tkinter import ttk
 from gui.chess_board import ChessBoardWidget
 from core.constants import THEME, LAYOUT
 from gui.statusbar import set_status_message
+from gui.scrollbar_theme import create_ttk_scrollbar
 
 
 class PatternsAnalysisLayoutMixin:
@@ -26,7 +27,7 @@ class PatternsAnalysisLayoutMixin:
         self.left_pane_container.grid(row=0, column=0, sticky="nsew", padx=(0, 10), pady=0)
 
         self.left_board_panel = ctk.CTkFrame(self.left_pane_container, fg_color=THEME["bg_panel"], corner_radius=8,
-                                             border_width=1,
+                                             border_width=2,
                                              border_color=THEME.get("border_color", THEME["bg_surface"]))
         self.left_board_panel.pack(side="top", anchor="w", fill="none", expand=False, padx=0, pady=(0, 5))
 
@@ -41,7 +42,7 @@ class PatternsAnalysisLayoutMixin:
 
         self.engine_results_container_frame = ctk.CTkFrame(self.left_pane_container, fg_color=THEME["bg_panel"],
                                                            corner_radius=8,
-                                                           border_width=1,
+                                                           border_width=2,
                                                            border_color=THEME.get("border_color", THEME["bg_surface"]))
         self.engine_results_container_frame.pack(side="top", fill="both", expand=True, padx=0, pady=0)
 
@@ -173,7 +174,7 @@ class PatternsAnalysisLayoutMixin:
         self.right_analysis_panel.columnconfigure(0, weight=1)
 
         self.top_catalog_panel = ctk.CTkFrame(self.right_analysis_panel, fg_color=THEME["bg_panel"], corner_radius=8,
-                                              border_width=1,
+                                              border_width=2,
                                               border_color=THEME.get("border_color", THEME["bg_surface"]))
         self.top_catalog_panel.grid(row=0, column=0, sticky="nsew", padx=0, pady=(0, 8))
 
@@ -216,7 +217,7 @@ class PatternsAnalysisLayoutMixin:
         self.tree_frame = ctk.CTkFrame(self.top_catalog_panel, fg_color="transparent")
         self.tree_frame.pack(fill="both", expand=True, padx=2, pady=2)
 
-        self.pgn_scrollbar = ttk.Scrollbar(self.tree_frame, orient="vertical")
+        self.pgn_scrollbar = create_ttk_scrollbar(self.tree_frame, orient="vertical")
         self.pgn_scrollbar.pack(side="right", fill="y", padx=(2, 0), pady=0)
 
         self.pgn_tree = ttk.Treeview(
@@ -250,8 +251,8 @@ class PatternsAnalysisLayoutMixin:
         self.eval_bar_frame = ctk.CTkFrame(
             self.right_analysis_panel,
             fg_color=THEME["bg_panel"],
-            corner_radius=6,
-            border_width=1,
+            corner_radius=8,
+            border_width=2,
             border_color=THEME.get("border_color", THEME["bg_surface"]),
             height=32
         )

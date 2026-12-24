@@ -5,7 +5,6 @@
 from collections import Counter
 import io
 import tkinter as tk
-from tkinter import ttk
 from pathlib import Path
 import chess
 import chess.pgn
@@ -14,6 +13,7 @@ from PIL import Image, ImageTk
 from cairosvg import svg2png
 import gui.app_state as state
 from core.constants import THEME, LAYOUT
+from gui.scrollbar_theme import create_ttk_scrollbar, ctk_textbox_scrollbar_options
 
 
 class PatternsSearchMixin:
@@ -496,7 +496,7 @@ class PatternsSearchMixin:
             )
             strip_outer.pack(fill="x", expand=False, padx=8, pady=(6, 4))
 
-            h_scroll = ttk.Scrollbar(strip_outer, orient="horizontal")
+            h_scroll = create_ttk_scrollbar(strip_outer, orient="horizontal")
             h_scroll.pack(side="bottom", fill="x")
 
             strip_canvas = tk.Canvas(
@@ -536,8 +536,8 @@ class PatternsSearchMixin:
                 cell = ctk.CTkFrame(
                     mini_row,
                     fg_color=THEME["bg_surface"],
-                    corner_radius=6,
-                    border_width=1,
+                    corner_radius=8,
+                    border_width=2,
                     border_color=THEME["border_color"],
                 )
                 cell.grid(row=0, column=idx, padx=5, pady=2)
@@ -603,6 +603,7 @@ class PatternsSearchMixin:
                 text_color=THEME["text_primary"],
                 border_color=THEME["border_color"],
                 border_width=1,
+                **ctk_textbox_scrollbar_options(),
             )
             txt_box.pack(fill="both", expand=True, padx=8, pady=5)
 

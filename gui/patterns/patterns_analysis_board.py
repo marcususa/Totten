@@ -319,7 +319,7 @@ class PatternsAnalysisBoardMixin:
             if btn:
                 btn.configure(
                     text="White Patterns",
-                    command=lambda: self.trigger_engine_mode("white_patterns_mode"),
+                    command=lambda: self._set_pattern_analysis_mode("white_patterns_mode"),
                     hover_color=THEME.get("btn_hover")
                 )
                 break
@@ -329,7 +329,7 @@ class PatternsAnalysisBoardMixin:
             if btn:
                 btn.configure(
                     text="Black Patterns",
-                    command=lambda: self.trigger_engine_mode("black_patterns_mode"),
+                    command=lambda: self._set_pattern_analysis_mode("black_patterns_mode"),
                     hover_color=THEME.get("btn_hover")
                 )
                 break
@@ -337,14 +337,14 @@ class PatternsAnalysisBoardMixin:
         if hasattr(self, "btn_opening") and self.btn_opening:
             self.btn_opening.configure(
                 text="Opening",
-                command=lambda: self.trigger_engine_mode("opening_pattern_mode"),
+                command=lambda: self._set_pattern_analysis_mode("opening_pattern_mode"),
                 hover_color=THEME.get("btn_hover")
             )
 
         if hasattr(self, "btn_calculation") and self.btn_calculation:
             self.btn_calculation.configure(
                 text="Calculation",
-                command=lambda: self.trigger_engine_mode("calculation_pattern_mode"),
+                command=lambda: self._set_pattern_analysis_mode("calculation_pattern_mode"),
                 hover_color=THEME.get("btn_hover")
             )
 

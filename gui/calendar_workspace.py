@@ -7,6 +7,7 @@ from tkcalendar import Calendar
 import customtkinter as ctk
 
 from core.constants import THEME
+from gui.scrollbar_theme import ctk_textbox_scrollbar_options
 
 # Path to store timeline notes locally
 NOTES_FILE = "calendar_notes.json"
@@ -66,7 +67,7 @@ class CalendarWorkspace(ctk.CTkFrame):
             self,
             fg_color=THEME.get("bg_surface", "#1f2c42"),
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_color", "#2a3b59")
         )
         self.left_frame.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
@@ -138,7 +139,7 @@ class CalendarWorkspace(ctk.CTkFrame):
             self,
             fg_color=THEME.get("bg_surface", "#1f2c42"),
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=THEME.get("border_color", "#2a3b59")
         )
         self.right_frame.grid(row=0, column=1, sticky="nsew", padx=(0, 10), pady=10)
@@ -175,7 +176,8 @@ class CalendarWorkspace(ctk.CTkFrame):
             fg_color=THEME.get("bg_panel", "#172134"),
             text_color=THEME.get("text_primary", "#ffffff"),
             border_color=THEME.get("border_color", "#2a3b59"),
-            border_width=1
+            border_width=1,
+            **ctk_textbox_scrollbar_options(),
         )
         self.text_entry.grid(row=2, column=0, padx=20, pady=(0, 15), sticky="nsew")
 

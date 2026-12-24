@@ -1,6 +1,7 @@
 import customtkinter as ctk
 from core.constants import THEME
 from .constants import STANDARD_TAG_BANK
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 
 class CatalogSearchMixin:
@@ -75,9 +76,11 @@ class CatalogSearchMixin:
         scrollable_frame = ctk.CTkScrollableFrame(
             frame,
             fg_color=THEME["bg_surface"],
+            **ctk_scrollable_frame_scrollbar_options(THEME["bg_surface"]),
             label_fg_color=THEME["bg_surface"],
             border_color=THEME.get("border_color", THEME["bg_surface"]),
-            border_width=1
+            border_width=2,
+            corner_radius=8,
         )
 
         scrollable_frame.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)

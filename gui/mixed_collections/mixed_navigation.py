@@ -1,6 +1,6 @@
 from core.constants import THEME
 import customtkinter as ctk
-from tkinter import ttk
+from gui.scrollbar_theme import ctk_scrollbar_options
 
 
 class MixedAnalysisNavigation:
@@ -39,7 +39,11 @@ class MixedAnalysisNavigation:
                 self.pgn_tree.master = tree_container
 
                 # Create CustomTkinter scrollbar explicitly packed on the right
-                tree_scroll = ctk.CTkScrollbar(tree_container, orientation="vertical")
+                tree_scroll = ctk.CTkScrollbar(
+                    tree_container,
+                    orientation="vertical",
+                    **ctk_scrollbar_options(),
+                )
                 tree_scroll.pack(side="right", fill="y", padx=(2, 0), pady=0)
 
                 # Pack treeview on the left filling remaining space

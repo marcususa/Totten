@@ -6,6 +6,7 @@ from PIL import Image, ImageTk
 import colorsys
 from core.constants import THEME
 from gui.theme_editor_layout import THEME_DEFAULTS
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 HEX_PATTERN = re.compile(r"^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$")
 
@@ -232,7 +233,11 @@ def build_editor_grid(self, hue_name):
 
     active_tier = self.selected_tier_var.get()
 
-    scroll_container = ctk.CTkScrollableFrame(self.content_container, fg_color="transparent")
+    scroll_container = ctk.CTkScrollableFrame(
+        self.content_container,
+        fg_color="transparent",
+        **ctk_scrollable_frame_scrollbar_options(THEME.get("bg_panel")),
+    )
     scroll_container.pack(fill="both", expand=True)
 
     scroll_container.grid_columnconfigure(0, weight=2)

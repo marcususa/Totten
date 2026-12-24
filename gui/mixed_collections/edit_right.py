@@ -1,6 +1,7 @@
 from tkinter import ttk
 import customtkinter as ctk
 from core.constants import THEME
+from gui.scrollbar_theme import create_ttk_scrollbar
 
 
 class CategoryListAdapter:
@@ -33,7 +34,7 @@ class EditRightMixin:
             fg_color=THEME["bg_surface"],
             corner_radius=8,
             border_color=THEME["border_color"],
-            border_width=1,
+            border_width=2,
         )
         right_box.grid(row=0, column=1, sticky="nsew", padx=(4, 8), pady=8)
         right_box.grid_columnconfigure(0, weight=1)
@@ -91,7 +92,7 @@ class EditRightMixin:
 
         self.cat_tree.bind("<<TreeviewSelect>>", _on_cat_tree_select)
 
-        cat_scroll = ttk.Scrollbar(cat_container, orient="vertical", command=self.cat_tree.yview)
+        cat_scroll = create_ttk_scrollbar(cat_container, orient="vertical", command=self.cat_tree.yview)
         self.cat_tree.configure(yscrollcommand=cat_scroll.set)
 
         self.cat_tree.grid(row=0, column=0, sticky="nsew")

@@ -157,12 +157,18 @@ class PatternsEvaluation(PatternsDatabase):
     def load_games_list(self, games_list, focused_game=None):
         if not games_list:
             return
-        self.game_list = games_list
+        self.game_list = list(games_list)
+        state.patterns_state["active_games"] = self.game_list
         self._calculation_source_games = list(games_list)
+        selected_game, _ = state.resolve_active_selection(
+            self.game_list,
+            focused_game if focused_game is not None else state.patterns_state.get("active_focus"),
+            state.patterns_state.get("active_index", 0),
+        )
         if hasattr(self, "populate_catalog_tree"):
-            self.populate_catalog_tree(self.game_list)
+            self.populate_catalog_tree(self.game_list, active_game=selected_game)
         if hasattr(self, "load_game"):
-            self.load_game(focused_game if focused_game else games_list[0])
+            self.load_game(selected_game)
 
     def load_game(self, game_node, category_source=None):
         resolved = self._resolve_game_obj(game_node)
