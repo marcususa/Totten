@@ -4,6 +4,7 @@ from pathlib import Path
 import chess
 import customtkinter as ctk
 from core.constants import THEME
+from gui.scrollbar_theme import ctk_scrollable_frame_scrollbar_options
 
 # 1/3 larger than 272px -> 360px (45px per square)
 COMPARE_BOARD_SIZE = 360
@@ -147,7 +148,7 @@ class _ComparisonBoardPane(ctk.CTkFrame):
             master,
             fg_color=_theme_color("bg_panel"),
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=_theme_color("border_ring", "bg_surface"),
             **kwargs,
         )
@@ -191,8 +192,8 @@ class _ComparisonBoardPane(ctk.CTkFrame):
         board_holder = ctk.CTkFrame(
             self,
             fg_color=bg_surface,
-            corner_radius=4,
-            border_width=1,
+            corner_radius=8,
+            border_width=2,
             border_color=border_ring,
         )
         board_holder.pack(padx=8, pady=2)
@@ -459,8 +460,9 @@ class ComparisonWindowController:
         scroll = ctk.CTkScrollableFrame(
             win,
             fg_color=_theme_color("bg_surface"),
+            **ctk_scrollable_frame_scrollbar_options(_theme_color("bg_surface")),
             corner_radius=8,
-            border_width=1,
+            border_width=2,
             border_color=_theme_color("border_ring", "bg_surface"),
         )
         scroll.grid(row=0, column=0, sticky="nsew", padx=(6, 4), pady=8)
@@ -646,8 +648,8 @@ class ComparisonWindowController:
                         results_scroll,
                         fg_color=_theme_color("bg_panel"),
                         border_color=_theme_color("border_ring", "bg_surface"),
-                        border_width=1,
-                        corner_radius=6,
+                        border_width=2,
+                        corner_radius=8,
                     )
                     top_pad = (6 if not self.last_status_text and first_card else 4)
                     group_card.pack(fill="x", padx=4, pady=(top_pad, 8))
