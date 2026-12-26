@@ -6,7 +6,7 @@ Totten is a chess program that catalogs imported games. It catalogs these games 
 
 Use this order for a new installation:
 
-1. Get the project files by cloning the repository or downloading and extracting the project archive. Git is required for cloning, but not for downloading an archive.
+1. Get the project files from GitHub: open the Totten repository page and, near the **About** section in the upper-right area, click the **Code** dropdown (not the **Code** tab in the top navigation), choose **Download ZIP**, and extract the downloaded ZIP. Alternatively, clone the repository with Git. Git is required for cloning, but not for downloading the ZIP.
 2. Install Python 3.10 or newer and make sure Tkinter is available. Tkinter comes with many Python distributions; on Debian or Ubuntu, install the system package `python3-tk` if it is missing. Some Linux distributions also package `venv` separately (for example, Debian/Ubuntu's `python3-venv`).
 3. Open a terminal in the project directory and create and activate a virtual environment.
 
