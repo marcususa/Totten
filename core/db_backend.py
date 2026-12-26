@@ -4,10 +4,19 @@ import subprocess
 import sys
 
 
-def _can_import_duckdb() -> bool:
+def _can_use_duckdb() -> bool:
+    probe = (
+        "import duckdb\n"
+        "conn = duckdb.connect(':memory:')\n"
+        "try:\n"
+        "    if conn.execute('SELECT 1').fetchone() != (1,):\n"
+        "        raise RuntimeError('DuckDB self-test failed')\n"
+        "finally:\n"
+        "    conn.close()\n"
+    )
     try:
         res = subprocess.run(
-            [sys.executable, "-c", "import duckdb"],
+            [sys.executable, "-c", probe],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=10,
@@ -17,7 +26,7 @@ def _can_import_duckdb() -> bool:
         return False
 
 
-USE_DUCKDB = _can_import_duckdb()
+USE_DUCKDB = _can_use_duckdb()
 
 if USE_DUCKDB:
     import duckdb  # type: ignore
