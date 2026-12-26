@@ -59,7 +59,7 @@ Use this order for a new installation:
    - macOS/Linux: `~/venv/bin/python`
    - Windows: `.venv\Scripts\python.exe`
 
-6. Launch Totten from the activated environment, or run `main.py` in PyCharm using the selected interpreter:
+6. In a terminal, navigate to the extracted `Totten` folder—the folder containing `main.py`—and launch Totten from the activated environment. Alternatively, run `main.py` in PyCharm using the selected interpreter:
 
    macOS/Linux:
 
