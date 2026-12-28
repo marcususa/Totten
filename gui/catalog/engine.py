@@ -1,4 +1,5 @@
 import threading
+import tkinter as tk
 import chess
 from core.chess_engine import ChessEngine, classify_move_evaluation
 from core.constants import THEME
@@ -482,7 +483,12 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
             return
 
         box = self.analysis_textbox
-        box.configure(fg_color=THEME["bg_surface"])
+        try:
+            if not box.winfo_exists():
+                return
+            box.configure(fg_color=THEME["bg_surface"])
+        except tk.TclError:
+            return
         target_box = getattr(box, "_textbox", getattr(box, "textbox", box))
 
         active_node = (
