@@ -137,37 +137,7 @@ class Sidebar(ctk.CTkFrame):
             setattr(self, attr_name, btn)
 
         # --- QUICK EVALUATION SECTION ---
-        self.placeholder_text = "Paste PGN for quick analysis. You can also search online users below."
-
-        play_control_row = ctk.CTkFrame(self, fg_color="transparent")
-        play_control_row.pack(fill="x", padx=4, pady=(10, 4))
-        self.btn_play = ctk.CTkButton(
-            play_control_row,
-            text="Play",
-            height=22,
-            anchor="center",
-            font=ctk.CTkFont(size=9, weight="bold"),
-            fg_color=btn_initial,
-            hover_color=btn_hover,
-            text_color=btn_text_color,
-            command=self._toggle_play_mode,
-        )
-        self.btn_play.pack(side="right", fill="x", expand=True)
-
-        self.play_level_var = ctk.StringVar(value="Level 10")
-        self.play_level_menu = ctk.CTkOptionMenu(
-            play_control_row,
-            values=[f"Level {level}" for level in range(1, 21)],
-            variable=self.play_level_var,
-            width=82,
-            height=22,
-            font=ctk.CTkFont(size=9),
-            fg_color=btn_initial,
-            button_color=btn_initial,
-            button_hover_color=btn_hover,
-            text_color=btn_text_color,
-        )
-        self.play_level_menu.pack(side="left", padx=(0, 4))
+        self.placeholder_text = "Paste PGN for quick analysis. You can also search online users below, or select a level and play against an engine."
 
         self.txt_qeval_moves = ctk.CTkTextbox(
             self,
@@ -201,6 +171,38 @@ class Sidebar(ctk.CTkFrame):
             command=self.handle_qeval_send_analysis,
         )
         self.btn_qeval_analysis.pack(fill="x", padx=4, pady=(0, 4))
+
+        # --- PLAY CONTROLS ---
+        play_control_row = ctk.CTkFrame(self, fg_color="transparent")
+        play_control_row.pack(fill="x", padx=4, pady=(0, 4))
+        self.btn_play = ctk.CTkButton(
+            play_control_row,
+            text="Play",
+            width=80,
+            height=22,
+            anchor="center",
+            font=ctk.CTkFont(size=9, weight="bold"),
+            fg_color=btn_initial,
+            hover_color=btn_hover,
+            text_color=btn_text_color,
+            command=self._toggle_play_mode,
+        )
+        self.btn_play.pack(side="right", fill="x", expand=True)
+
+        self.play_level_var = ctk.StringVar(value="Level 1")
+        self.play_level_menu = ctk.CTkOptionMenu(
+            play_control_row,
+            values=[f"Level {level}" for level in range(1, 21)],
+            variable=self.play_level_var,
+            width=110,
+            height=22,
+            font=ctk.CTkFont(size=9),
+            fg_color=btn_initial,
+            button_color=btn_initial,
+            button_hover_color=btn_hover,
+            text_color=btn_text_color,
+        )
+        self.play_level_menu.pack(side="left", padx=(0, 4))
 
         # --- ONLINE ACCOUNT QUICK CONTROLS ---
         self.account_panel = ctk.CTkFrame(self, fg_color="transparent")
