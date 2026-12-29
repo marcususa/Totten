@@ -139,6 +139,36 @@ class Sidebar(ctk.CTkFrame):
         # --- QUICK EVALUATION SECTION ---
         self.placeholder_text = "Paste PGN for quick analysis. You can also search online users below."
 
+        play_control_row = ctk.CTkFrame(self, fg_color="transparent")
+        play_control_row.pack(fill="x", padx=4, pady=(10, 4))
+        self.btn_play = ctk.CTkButton(
+            play_control_row,
+            text="Play",
+            height=22,
+            anchor="center",
+            font=ctk.CTkFont(size=9, weight="bold"),
+            fg_color=btn_initial,
+            hover_color=btn_hover,
+            text_color=btn_text_color,
+            command=self._toggle_play_mode,
+        )
+        self.btn_play.pack(side="right", fill="x", expand=True)
+
+        self.play_level_var = ctk.StringVar(value="Level 10")
+        self.play_level_menu = ctk.CTkOptionMenu(
+            play_control_row,
+            values=[f"Level {level}" for level in range(1, 21)],
+            variable=self.play_level_var,
+            width=82,
+            height=22,
+            font=ctk.CTkFont(size=9),
+            fg_color=btn_initial,
+            button_color=btn_initial,
+            button_hover_color=btn_hover,
+            text_color=btn_text_color,
+        )
+        self.play_level_menu.pack(side="left", padx=(0, 4))
+
         self.txt_qeval_moves = ctk.CTkTextbox(
             self,
             height=75,
@@ -150,7 +180,7 @@ class Sidebar(ctk.CTkFrame):
             wrap="word",
             **ctk_textbox_scrollbar_options(),
         )
-        self.txt_qeval_moves.pack(fill="x", padx=4, pady=(10, 4))
+        self.txt_qeval_moves.pack(fill="x", padx=4, pady=(0, 4))
 
         self.txt_qeval_moves.insert("1.0", self.placeholder_text)
         self.txt_qeval_moves.configure(text_color=text_secondary)
@@ -172,7 +202,7 @@ class Sidebar(ctk.CTkFrame):
         )
         self.btn_qeval_analysis.pack(fill="x", padx=4, pady=(0, 4))
 
-        # --- ONLINE ACCOUNT QUICK CONTROLS (Strictly Vertical Stack) ---
+        # --- ONLINE ACCOUNT QUICK CONTROLS ---
         self.account_panel = ctk.CTkFrame(self, fg_color="transparent")
         self.account_panel.pack(fill="x", padx=4, pady=(12, 6))
 
@@ -241,6 +271,39 @@ class Sidebar(ctk.CTkFrame):
             text_color=btn_text_color,
             command=lambda: self._trigger_platform_action(self.active_platform, action="batch"),
         ).pack(fill="x", pady=(4, 0))
+
+    def _toggle_play_mode(self):
+        workspace = getattr(state, "workspace", None)
+        analysis_workspace = getattr(state, "catalog_workspace", None)
+        play_workspace = next(
+            (candidate for candidate in (workspace, analysis_workspace)
+             if getattr(candidate, "_play_active", False)),
+            None,
+        )
+        if play_workspace is not None:
+            play_workspace.stop_play_mode()
+            return
+        if hasattr(workspace, "start_play_mode"):
+            workspace.start_play_mode()
+            return
+
+        games = list(getattr(workspace, "game_list", None) or [])
+        if not games:
+            games = list(state.catalog_state.get("active_games") or [])
+        if not games:
+            games = list(state.mixed_state.get("active_games") or [])
+        if games:
+            state.catalog_state["active_games"] = games
+            state.catalog_state["active_focus"] = games[0]
+            state.catalog_state["active_index"] = 0
+
+        root = self.winfo_toplevel()
+        root.show_workspace("analysis", initial_games=games or None)
+        root.after(
+            150,
+            lambda: getattr(state, "workspace", None).start_play_mode()
+            if hasattr(getattr(state, "workspace", None), "start_play_mode") else None,
+        )
 
     def _load_saved_accounts(self):
         """Loads saved usernames and settings from the local JSON config file."""

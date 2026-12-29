@@ -101,6 +101,7 @@ class ChessBoardWidget(ctk.CTkFrame):
         self.popout_window = None
         self.is_analyzing = False
         self.on_move_made = None
+        self.human_color = None
 
         # Interaction state tracking for dragging and clicking
         self.dragging_piece = None
@@ -301,6 +302,10 @@ class ChessBoardWidget(ctk.CTkFrame):
 
         clicked_square = self._get_chess_square(row, col)
         piece = self.board.piece_at(clicked_square)
+        if self.human_color is not None and (
+            self.board.turn != self.human_color or (piece and piece.color != self.human_color)
+        ):
+            piece = None
 
         self.press_x = event.x
         self.press_y = event.y
@@ -382,7 +387,10 @@ class ChessBoardWidget(ctk.CTkFrame):
 
         if self.selected_square is None:
             piece = self.board.piece_at(clicked_square)
-            if piece:
+            if piece and (
+                self.human_color is None
+                or (self.board.turn == self.human_color and piece.color == self.human_color)
+            ):
                 self.selected_square = clicked_square
                 self.render_board()
         else:
@@ -730,6 +738,8 @@ class ChessBoardWidget(ctk.CTkFrame):
 
         self.popout_board = ChessBoardWidget(self.popout_window, square_size=self.square_size, is_popout=True)
         self.popout_board.master_widget = self
+        self.popout_board.human_color = self.human_color
+        self.popout_board.on_move_made = self.on_move_made
         self.popout_board.grid(row=0, column=0, sticky="nsew", padx=0, pady=(BOARD_SPACING["popout_top_pad"], 0))
         self.popout_board.set_board(self.board)
 
