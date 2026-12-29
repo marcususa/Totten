@@ -220,6 +220,20 @@ class CatalogEngineMixin(EngineReviewMixin, EngineCandidateMixin, EngineStandard
             self.update_engine_display("No active position to evaluate.\n")
             return
 
+        board_widget = getattr(self, "board_widget", None)
+        human_color = getattr(board_widget, "human_color", None)
+        if (
+            getattr(self, "_play_active", False)
+            and getattr(self, "_play_node", None) is not None
+            and getattr(self, "board_node", None) is getattr(self, "_play_node", None)
+            and human_color is not None
+            and board_obj.turn == human_color
+        ):
+            if getattr(self, "_engine_running", False):
+                self.stop_raw_engine_analysis()
+            self.update_engine_display("Can't use engine on your next move.\n")
+            return
+
         self._raw_engine_gen = getattr(self, "_raw_engine_gen", 0) + 1
         current_gen = self._raw_engine_gen
 

@@ -674,6 +674,13 @@ class PlayModeMixin:
     def _on_play_user_move(self, san):
         if not getattr(self, "_play_active", False):
             return
+        if getattr(self, "board_node", None) is not getattr(self, "_play_node", None):
+            try:
+                self.board_widget.set_board(self.board_node.board())
+            except Exception:
+                pass
+            set_status_message("Return to the latest move to continue playing.")
+            return
         board = self.board_widget.board
         if board.turn != chess.BLACK or not board.move_stack:
             return
@@ -731,6 +738,7 @@ class PlayModeMixin:
         board = self._play_node.board()
         if move not in board.legal_moves:
             return False
+        was_at_live_position = getattr(self, "board_node", None) is self._play_node
         move_number = board.fullmove_number
         color = "White" if board.turn == chess.WHITE else "Black"
         san = board.san(move)
@@ -738,9 +746,10 @@ class PlayModeMixin:
         detail = f" [{log_note}]" if log_note else ""
         self._write_play_log(f"{notation} ({color}){detail}")
         self._play_node = self._play_node.add_variation(move)
-        self.current_node = self._play_node
-        self.board_node = self._play_node
-        self.board_widget.set_board(self._play_node.board())
+        if was_at_live_position:
+            self.current_node = self._play_node
+            self.board_node = self._play_node
+            self.board_widget.set_board(self._play_node.board())
         self._render_game_pgn_tree(self._play_game)
         return True
 
@@ -756,7 +765,7 @@ class PlayModeMixin:
             self.stop_play_mode()
             set_status_message(f"Play engine error: {error}")
             return
-        if move is None or move not in self.board_widget.board.legal_moves:
+        if move is None or move not in self._play_node.board().legal_moves:
             self.stop_play_mode()
             set_status_message("The engine could not find a legal move; Play stopped.")
             return
@@ -806,7 +815,7 @@ class PlayModeMixin:
         self._finish_play_turn()
 
     def _finish_play_turn(self):
-        board = self.board_widget.board
+        board = self._play_node.board()
         if board.is_game_over():
             self._finish_play_game(board)
             return
