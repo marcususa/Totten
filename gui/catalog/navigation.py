@@ -42,25 +42,35 @@ class CatalogNavigationMixin:
         if hasattr(self, "notify_live_engine_position_changed"):
             self.notify_live_engine_position_changed()
 
+    def _leave_play_mode_for_analysis(self):
+        if getattr(self, "_play_active", False):
+            stop_play_mode = getattr(self, "stop_play_mode", None)
+            if callable(stop_play_mode):
+                stop_play_mode()
+
     def on_prev_move(self, event=None):
+        self._leave_play_mode_for_analysis()
         self._ensure_valid_game()
         if hasattr(self, "board_node") and self.board_node and hasattr(self.board_node, "parent") and self.board_node.parent:
             self._apply_node_position(self.board_node.parent)
         return "break"
 
     def on_next_move(self, event=None):
+        self._leave_play_mode_for_analysis()
         self._ensure_valid_game()
         if hasattr(self, "board_node") and self.board_node and hasattr(self.board_node, "variations") and self.board_node.variations:
             self._apply_node_position(self.board_node.variation(0))
         return "break"
 
     def on_first_move(self, event=None):
+        self._leave_play_mode_for_analysis()
         self._ensure_valid_game()
         if hasattr(self, "current_game") and self.current_game:
             root = self.current_game.root() if hasattr(self.current_game, "root") else self.current_game
             self._apply_node_position(root)
 
     def on_last_move(self, event=None):
+        self._leave_play_mode_for_analysis()
         self._ensure_valid_game()
         if hasattr(self, "current_game") and self.current_game:
             node = self.current_game.root() if hasattr(self.current_game, "root") else self.current_game
@@ -69,6 +79,7 @@ class CatalogNavigationMixin:
             self._apply_node_position(node)
 
     def jump_to_node(self, node):
+        self._leave_play_mode_for_analysis()
         self._apply_node_position(node)
 
     def on_flip_board(self, event=None):
@@ -81,6 +92,7 @@ class CatalogNavigationMixin:
                 self.board_widget.toggle_flip()
 
     def trigger_engine_mode(self, mode):
+        self._leave_play_mode_for_analysis()
         self.active_engine_mode = mode
         self._selected_mode_button = mode
         self._last_tracked_node = None

@@ -12,6 +12,7 @@ from .analysis_layout import AnalysisLayoutMixin
 from .analysis_data import AnalysisDataMixin
 from .analysis_search import AnalysisSearchMixin
 from .analysis_guess import AnalysisGuessMixin
+from .play_mode import PlayModeMixin
 from .engine import CatalogEngineMixin
 from .navigation import CatalogNavigationMixin
 
@@ -23,6 +24,7 @@ class CatalogAnalysis(
     AnalysisDataMixin,
     AnalysisSearchMixin,
     AnalysisGuessMixin,
+    PlayModeMixin,
     CatalogNavigationMixin,
     CatalogEngineMixin,
     AnalysisPanelMixin,
@@ -92,6 +94,8 @@ class CatalogAnalysis(
 
     def _on_tree_selection_event(self, event=None):
         """Catches treeview row selection and loads the corresponding game into analysis."""
+        if getattr(self, "_play_active", False):
+            self.stop_play_mode()
         if not hasattr(self, "pgn_tree"):
             return
         selected_items = self.pgn_tree.selection()
