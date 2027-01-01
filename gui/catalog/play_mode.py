@@ -550,16 +550,24 @@ class PlayModeMixin:
         self._write_play_log("Moves (including engine decision details):")
         self._log_play_source_game(self._play_source_game)
 
-    def start_play_mode(self):
+    def start_play_mode(self, starting_board=None):
         if getattr(self, "_play_active", False):
             return
 
+        custom_position = starting_board is not None
+        if custom_position:
+            starting_board = starting_board.copy(stack=False)
+            if not starting_board.is_valid():
+                set_status_message("The position is invalid and cannot be played.")
+                return
+
         if not getattr(self, "game_list", None):
-            self.load_catalog_data()
+            if not custom_position:
+                self.load_catalog_data()
         games = list(getattr(self, "game_list", None) or [])
         if not games:
             games = list(getattr(self, "_workspace_state", {}).get("active_games") or [])
-        if not games:
+        if not games and not custom_position:
             set_status_message("No loaded catalog games are available to play.")
             return
 
@@ -572,10 +580,12 @@ class PlayModeMixin:
 
         self._play_games = games
         self._set_play_source_game_details(None)
-        self._play_source_game = find_catalog_game(games, chess.Board())
+        self._play_custom_position = custom_position
+        self._play_source_game = None if custom_position else find_catalog_game(games, chess.Board())
         if self._play_source_game is not None:
             self._set_play_source_game_details(self._play_source_game)
         self._play_active = True
+        self._play_human_color = starting_board.turn if custom_position else chess.WHITE
         self._play_level = self._get_selected_play_level()
         if not hasattr(self, "_play_recent_opening_replies"):
             self._play_recent_opening_replies = set()
@@ -588,22 +598,25 @@ class PlayModeMixin:
         self._play_good_moves_since_wild_card = 0
         self._play_generation = getattr(self, "_play_generation", 0) + 1
         self._play_worker = None
-        self._play_game = chess.pgn.Game()
+        self._play_game = (
+            chess.pgn.Game.from_board(starting_board)
+            if custom_position else chess.pgn.Game()
+        )
         self._play_game.headers["Event"] = "Totten Play"
-        self._play_game.headers["White"] = "User"
-        self._play_game.headers["Black"] = "Totten"
+        self._play_game.headers["White"] = "User" if self._play_human_color == chess.WHITE else "Totten"
+        self._play_game.headers["Black"] = "User" if self._play_human_color == chess.BLACK else "Totten"
         self._play_node = self._play_game
         self.current_game = self._play_game
         self.root_game_node = self._play_game
         self.current_node = self._play_game
         self.board_node = self._play_game
-        self.board_widget.human_color = chess.WHITE
+        self.board_widget.human_color = self._play_human_color
         self.board_widget.on_move_made = self._on_play_user_move
         popout_board = getattr(self.board_widget, "popout_board", None)
         if popout_board is not None:
-            popout_board.human_color = chess.WHITE
+            popout_board.human_color = self._play_human_color
             popout_board.on_move_made = self._on_play_user_move
-        self.board_widget.set_board(chess.Board())
+        self.board_widget.set_board(starting_board if custom_position else chess.Board())
         self._render_game_pgn_tree(self._play_game)
         self._begin_play_log()
         self._set_play_button_text("Stop")
@@ -618,6 +631,7 @@ class PlayModeMixin:
         if worker is not None:
             worker.cancel = True
         self.board_widget.human_color = None
+        self._play_human_color = None
         self.board_widget.on_move_made = self._on_analysis_board_move
         popout_board = getattr(self.board_widget, "popout_board", None)
         if popout_board is not None:
@@ -682,7 +696,8 @@ class PlayModeMixin:
             set_status_message("Return to the latest move to continue playing.")
             return
         board = self.board_widget.board
-        if board.turn != chess.BLACK or not board.move_stack:
+        human_color = getattr(self, "_play_human_color", chess.WHITE)
+        if board.turn == human_color or not board.move_stack:
             return
 
         move = board.peek()
@@ -692,7 +707,9 @@ class PlayModeMixin:
             self._finish_play_game(board)
             return
 
-        reply, source_game = self._find_play_catalog_continuation(board)
+        reply, source_game = (None, None)
+        if not getattr(self, "_play_custom_position", False):
+            reply, source_game = self._find_play_catalog_continuation(board)
         if reply is not None:
             source_changed = source_game is not self._play_source_game
             self._play_source_game = source_game
@@ -819,7 +836,7 @@ class PlayModeMixin:
         if board.is_game_over():
             self._finish_play_game(board)
             return
-        if board.turn == chess.WHITE:
+        if board.turn == getattr(self, "_play_human_color", chess.WHITE):
             set_status_message("")
 
     def _finish_play_game(self, board):

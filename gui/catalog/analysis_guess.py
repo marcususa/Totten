@@ -237,11 +237,6 @@ class AnalysisGuessMixin:
             move_entry.delete(0, "end")
             move_entry.insert(0, san)
 
-        board = self._get_guess_board()
-        board_widget = getattr(self, "board_widget", None)
-        if board is not None and board_widget is not None:
-            board_widget.set_board(board)
-
     def _get_guess_board(self):
         node = getattr(self, "board_node", None) or getattr(self, "current_node", None)
         if node is not None and hasattr(node, "board") and callable(node.board):
