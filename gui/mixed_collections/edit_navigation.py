@@ -368,7 +368,8 @@ class EditNavigationMixin:
                     for g in updated_games:
                         out_f.write(str(g.accept(exporter)) + "\n\n")
 
-        set_status_message(f"ECO repair complete: updated {repaired_count} game(s).")
+        game_word = "game" if repaired_count == 1 else "games"
+        set_status_message(f"ECO repair complete: updated {repaired_count} {game_word}.")
 
     def _sync_current_engine_state(self, engine_name: str) -> Path:
         cleaned = (engine_name or "").strip() or "Stockfish"
