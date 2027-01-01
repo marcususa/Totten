@@ -230,4 +230,36 @@ def import_pgn():
 
 
 def import_fen():
-    print("Import FEN selected")
+    filename = filedialog.askopenfilename(
+        title="Import FEN Positions",
+        filetypes=[("FEN Files", "*.fen"), ("Text Files", "*.txt"), ("All Files", "*.*")],
+    )
+    if not filename:
+        return 0
+
+    from gui.fen_positions import append_fen_position, parse_fen_text
+
+    try:
+        text = Path(filename).read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        set_status_message(f"Could not read FEN file: {error}")
+        return 0
+
+    positions, errors = parse_fen_text(text)
+    if not positions:
+        detail = errors[0] if errors else "No FEN positions were found."
+        set_status_message(f"No positions imported: {detail}")
+        return 0
+
+    try:
+        for name, board in positions:
+            append_fen_position(board, name)
+    except (OSError, ValueError) as error:
+        set_status_message(f"FEN import failed: {error}")
+        return 0
+
+    status = f"Imported {len(positions)} FEN position(s) into Mixed Collections → FEN."
+    if errors:
+        status += f" Skipped {len(errors)} invalid line(s)."
+    set_status_message(status)
+    return len(positions)
