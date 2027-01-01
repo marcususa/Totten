@@ -32,11 +32,12 @@ def load_piece_image(filename, size=64):
     import cairosvg
     try:
         png_data = cairosvg.svg2png(
-            url=PIECE_PATH + filename,
+            url=str(ROOT_DIR / PIECE_PATH / filename),
             output_width=max(15, size),
             output_height=max(15, size)
         )
-        return Image.open(io.BytesIO(png_data))
+        with Image.open(io.BytesIO(png_data)) as image:
+            return image.convert("RGBA")
     except Exception as e:
         print(f"Error loading piece image {filename}: {e}")
         return None
@@ -91,6 +92,14 @@ PIECE_MAP = {
 }
 
 
+def legal_moves_for_squares(board, from_square, to_square):
+    """Returns legal moves matching the selected source and destination squares."""
+    return tuple(
+        move for move in board.legal_moves
+        if move.from_square == from_square and move.to_square == to_square
+    )
+
+
 class ChessBoardWidget(ctk.CTkFrame):
     def __init__(self, parent, square_size=64, is_popout=False, **kwargs):
         super().__init__(parent, fg_color=THEME.get("bg_panel", "#0f172a"), corner_radius=0, **kwargs)
@@ -102,6 +111,11 @@ class ChessBoardWidget(ctk.CTkFrame):
         self.is_analyzing = False
         self.on_move_made = None
         self.human_color = None
+        self.editor_mode = False
+        self.editor_piece = None
+        self.on_position_edited = None
+        self.editor_dragging = False
+        self._promotion_picker = None
 
         # Interaction state tracking for dragging and clicking
         self.dragging_piece = None
@@ -301,6 +315,17 @@ class ChessBoardWidget(ctk.CTkFrame):
             return
 
         clicked_square = self._get_chess_square(row, col)
+        if self.editor_mode:
+            self.press_x = event.x
+            self.press_y = event.y
+            self.press_square = clicked_square
+            self.press_piece = self.board.piece_at(clicked_square)
+            self.is_dragging = False
+            self.dragging_piece = None
+            self.drag_start_square = None
+            self.editor_dragging = False
+            return
+
         piece = self.board.piece_at(clicked_square)
         if self.human_color is not None and (
             self.board.turn != self.human_color or (piece and piece.color != self.human_color)
@@ -322,6 +347,7 @@ class ChessBoardWidget(ctk.CTkFrame):
             dy = abs(event.y - self.press_y)
             if dx > 3 or dy > 3:
                 self.is_dragging = True
+                self.editor_dragging = bool(self.editor_mode)
                 self.dragging_piece = self.press_piece
                 self.drag_start_square = self.press_square
 
@@ -347,6 +373,36 @@ class ChessBoardWidget(ctk.CTkFrame):
             self.canvas.coords(self.drag_image_item, event.x, event.y)
 
     def _on_release(self, event):
+        if self.editor_mode:
+            row, col = self._get_row_col_from_coords(event.x, event.y)
+            changed = False
+            if self.editor_dragging:
+                if (
+                    self.dragging_piece is not None
+                    and self.drag_start_square is not None
+                    and row is not None
+                    and col is not None
+                ):
+                    target_square = self._get_chess_square(row, col)
+                    changed = self._move_editor_piece(self.drag_start_square, target_square)
+            elif row is not None and col is not None:
+                self._apply_editor_square(self._get_chess_square(row, col))
+                changed = True
+
+            if self.drag_image_item:
+                self.canvas.delete(self.drag_image_item)
+            self.drag_image_item = None
+            self.drag_image_ref = None
+            self.dragging_piece = None
+            self.drag_start_square = None
+            self.press_square = None
+            self.press_piece = None
+            self.is_dragging = False
+            self.editor_dragging = False
+            if not changed:
+                self.render_board()
+            return
+
         if self.drag_image_item:
             self.canvas.delete(self.drag_image_item)
             self.drag_image_item = None
@@ -358,18 +414,7 @@ class ChessBoardWidget(ctk.CTkFrame):
             if self.dragging_piece is not None and self.drag_start_square is not None:
                 if row is not None and col is not None:
                     target_square = self._get_chess_square(row, col)
-
-                    promotion = None
-                    if self.dragging_piece.piece_type == chess.PAWN and chess.square_rank(target_square) in (0, 7):
-                        promotion = chess.QUEEN
-
-                    move = chess.Move(self.drag_start_square, target_square, promotion=promotion)
-
-                    if move in self.board.legal_moves:
-                        san = self.board.san(move)
-                        self.board.push(move)
-                        self.sync_with_twin()
-                        self._notify_move_made(san)
+                    self._attempt_move(self.drag_start_square, target_square)
 
             self.dragging_piece = None
             self.drag_start_square = None
@@ -401,21 +446,131 @@ class ChessBoardWidget(ctk.CTkFrame):
                 self.render_board()
                 return
 
-            promotion = None
-            selected_piece = self.board.piece_at(self.selected_square)
-            if selected_piece and selected_piece.piece_type == chess.PAWN and chess.square_rank(target_square) in (0, 7):
-                promotion = chess.QUEEN
-
-            move = chess.Move(self.selected_square, target_square, promotion=promotion)
-
-            if move in self.board.legal_moves:
-                san = self.board.san(move)
-                self.board.push(move)
-                self.sync_with_twin()
-                self._notify_move_made(san)
+            self._attempt_move(self.selected_square, target_square)
 
             self.selected_square = None
             self.render_board()
+
+    def _attempt_move(self, from_square, to_square):
+        moves = legal_moves_for_squares(self.board, from_square, to_square)
+        if not moves:
+            return False
+
+        promotion_moves = tuple(move for move in moves if move.promotion is not None)
+        if promotion_moves:
+            self._show_promotion_picker(from_square, to_square, promotion_moves)
+            return True
+
+        self._commit_move(moves[0])
+        return True
+
+    def _commit_move(self, move):
+        san = self.board.san(move)
+        self.board.push(move)
+        self.sync_with_twin()
+        self._notify_move_made(san)
+
+    def _show_promotion_picker(self, from_square, to_square, promotion_moves):
+        if self._promotion_picker is not None:
+            try:
+                self._promotion_picker.destroy()
+            except Exception:
+                pass
+
+        picker = ctk.CTkToplevel(self)
+        picker.title("Promote pawn")
+        picker.resizable(False, False)
+        picker.transient(self.winfo_toplevel())
+        picker.configure(fg_color=THEME["bg_panel"])
+
+        pieces = ctk.CTkFrame(picker, fg_color="transparent")
+        pieces.pack(padx=8, pady=8)
+        for move in promotion_moves:
+            promoting_piece = self.board.piece_at(from_square)
+            piece = chess.Piece(move.promotion, promoting_piece.color)
+            filename = PIECE_MAP.get(piece.symbol())
+            piece_image = load_piece_image(filename, size=34) if filename else None
+            piece_icon = (
+                ctk.CTkImage(light_image=piece_image, dark_image=piece_image, size=(34, 34))
+                if piece_image is not None
+                else None
+            )
+            button = ctk.CTkButton(
+                pieces,
+                text="" if piece_icon is not None else piece.symbol().upper(),
+                image=piece_icon,
+                width=38,
+                height=38,
+                fg_color=THEME["btn_initial"],
+                hover_color=THEME["btn_hover"],
+                text_color=THEME["text_primary"],
+                border_color=THEME["border_color"],
+                command=lambda selected=move: self._finish_promotion(picker, selected),
+            )
+            button.pack(side="left", padx=2)
+
+        picker.protocol("WM_DELETE_WINDOW", lambda: self._close_promotion_picker(picker))
+        picker.bind("<Escape>", lambda event: self._close_promotion_picker(picker))
+        picker.update_idletasks()
+        width = picker.winfo_reqwidth()
+        height = picker.winfo_reqheight()
+        row, col = self._get_row_col_from_chess_square(to_square)
+        x = self.canvas.winfo_rootx() + col * self.square_size
+        y = self.canvas.winfo_rooty() + row * self.square_size
+        x = min(x, picker.winfo_screenwidth() - width - 8)
+        y = min(y, picker.winfo_screenheight() - height - 8)
+        picker.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+        picker.grab_set()
+        self._promotion_picker = picker
+
+    def _finish_promotion(self, picker, move):
+        self._close_promotion_picker(picker)
+        if move in self.board.legal_moves:
+            self._commit_move(move)
+            self.render_board()
+
+    def _close_promotion_picker(self, picker):
+        try:
+            if picker.grab_current() is picker:
+                picker.grab_release()
+        except Exception:
+            pass
+        try:
+            picker.destroy()
+        except Exception:
+            pass
+        if self._promotion_picker is picker:
+            self._promotion_picker = None
+
+    def set_editor_piece(self, piece):
+        """Selects a piece to place or remove by clicking its square in editor mode."""
+        self.editor_piece = piece
+
+    def _apply_editor_square(self, square):
+        if self.board.piece_at(square) == self.editor_piece:
+            self.board.remove_piece_at(square)
+        else:
+            self.board.set_piece_at(square, self.editor_piece)
+        self.board.ep_square = None
+        self.board.castling_rights = self.board.clean_castling_rights()
+        self.render_board()
+        if callable(self.on_position_edited):
+            self.on_position_edited(self.board)
+
+    def _move_editor_piece(self, from_square, to_square):
+        if from_square == to_square:
+            return False
+        piece = self.board.piece_at(from_square)
+        if piece is None:
+            return False
+        self.board.remove_piece_at(from_square)
+        self.board.set_piece_at(to_square, piece)
+        self.board.ep_square = None
+        self.board.castling_rights = self.board.clean_castling_rights()
+        self.render_board()
+        if callable(self.on_position_edited):
+            self.on_position_edited(self.board)
+        return True
 
     def _on_canvas_resize(self, event):
         new_size = min(event.width, event.height) // 8

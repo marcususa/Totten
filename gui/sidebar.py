@@ -451,7 +451,8 @@ class Sidebar(ctk.CTkFrame):
                 active_focus=games_list[0] if games_list else None,
                 active_index=0,
             )
-        set_status_message(f"Loaded {len(games_list)} game(s) for {current_user}.")
+        game_word = "game" if len(games_list) == 1 else "games"
+        set_status_message(f"Loaded {len(games_list)} {game_word} for {current_user}.")
 
     def _toggle_sidebar_filter(self, mode):
         """Toggles vertical filter states."""
@@ -541,7 +542,8 @@ class Sidebar(ctk.CTkFrame):
         self.txt_qeval_moves.configure(text_color=_theme_color("text_secondary", "text_primary"))
 
         state.show_workspace("analysis")
-        set_status_message(f"Loaded {len(games_list)} game(s).")
+        game_word = "game" if len(games_list) == 1 else "games"
+        set_status_message(f"Loaded {len(games_list)} {game_word}.")
 
 
 # --- LOCALIZED STATUS & PROGRESS BAR CONTROLLERS ---

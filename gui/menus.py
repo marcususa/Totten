@@ -123,9 +123,25 @@ def handle_import_pgn():
 
 
 def handle_import_fen():
-    """Ingests FEN directly, then jumps straight to Search Catalog."""
-    import_fen()
-    state.show_workspace("search_catalog")
+    """Imports FEN positions into the dedicated Mixed Collections category."""
+    imported_count = import_fen()
+    if not imported_count:
+        return
+
+    state.show_workspace("mixed")
+    workspace = getattr(state, "edit_workspace", None)
+    categories = getattr(workspace, "categories", []) if workspace else []
+    fen_category = next((name for name in categories if name.casefold() == "fen"), None)
+    if fen_category:
+        category = categories.index(fen_category) + 1
+        workspace._set_category_val(f"{category}. {fen_category}")
+        workspace._on_category_changed(fen_category)
+
+
+def open_board_editor(app):
+    from gui.board_editor import BoardEditorWindow
+
+    BoardEditorWindow(app)
 
 
 def open_theme_chooser():
@@ -239,11 +255,6 @@ def create_menu(app):
     file_menu.add_command(label="Import PGN...", command=handle_import_pgn)
     file_menu.add_command(label="Import FEN...", command=handle_import_fen)
     file_menu.add_command(label="Clear Catalog", command=handle_clear_catalog)
-    file_menu.add_separator()
-    file_menu.add_command(
-        label="Sync to GitHub...",
-        command=lambda: _open_github_sync_dialog(app),
-    )
     file_menu.add_command(label="Exit", command=app.quit)
     menubar.add_cascade(label="File", menu=file_menu)
 
@@ -269,6 +280,7 @@ def create_menu(app):
     tools_menu.add_command(label="Analysis", command=lambda: state.show_workspace("analysis"))
     tools_menu.add_command(label="Patterns", command=lambda: state.show_workspace("patterns"))
     tools_menu.add_command(label="Engines", command=open_mixed_edit_workspace)
+    tools_menu.add_command(label="Board Editor", command=lambda: open_board_editor(app))
     menubar.add_cascade(label="Tools", menu=tools_menu)
 
     # 5. Help Menu
@@ -277,9 +289,3 @@ def create_menu(app):
     menubar.add_cascade(label="Help", menu=help_menu)
 
     return menubar
-
-
-def _open_github_sync_dialog(app):
-    from gui.github_sync import open_github_sync_dialog
-
-    open_github_sync_dialog(app)
