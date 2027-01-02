@@ -76,6 +76,9 @@ class Sidebar(ctk.CTkFrame):
         text_primary = _theme_color("text_primary")
         text_secondary = _theme_color("text_secondary", "text_primary")
         btn_text_color = _theme_color("text_primary", "text_secondary")
+        button_ring_color = _theme_color("border_ring", "border_color")
+        button_border_color = _theme_color("border_color", "btn_initial")
+        play_level_idle_color = _theme_color("bg_panel", "bg_surface")
 
         # --- STATUS DISPLAY ---
         self.status_container = ctk.CTkFrame(self, fg_color="transparent")
@@ -165,9 +168,12 @@ class Sidebar(ctk.CTkFrame):
             text="Analyze",
             height=24,
             font=ctk.CTkFont(size=10),
-            fg_color=btn_initial,
+            fg_color="transparent",
             hover_color=btn_hover,
             text_color=btn_text_color,
+            text_color_disabled=text_secondary,
+            border_width=1,
+            border_color=button_border_color,
             command=self.handle_qeval_send_analysis,
         )
         self.btn_qeval_analysis.pack(fill="x", padx=4, pady=(0, 4))
@@ -182,12 +188,15 @@ class Sidebar(ctk.CTkFrame):
             height=22,
             anchor="center",
             font=ctk.CTkFont(size=9, weight="bold"),
-            fg_color=btn_initial,
+            fg_color="transparent",
             hover_color=btn_hover,
             text_color=btn_text_color,
+            text_color_disabled=text_secondary,
+            border_width=1,
+            border_color=button_border_color,
             command=self._toggle_play_mode,
         )
-        self.btn_play.pack(side="right", fill="x", expand=True)
+        self.btn_play.pack(side="left", fill="x", expand=True)
 
         self.play_level_var = ctk.StringVar(value="Level 1")
         self.play_level_menu = ctk.CTkOptionMenu(
@@ -197,12 +206,33 @@ class Sidebar(ctk.CTkFrame):
             width=110,
             height=22,
             font=ctk.CTkFont(size=9),
-            fg_color=btn_initial,
-            button_color=btn_initial,
+            fg_color=play_level_idle_color,
+            button_color=play_level_idle_color,
             button_hover_color=btn_hover,
             text_color=btn_text_color,
+            dropdown_fg_color=btn_hover,
+            dropdown_hover_color=btn_active,
+            dropdown_text_color=btn_text_color,
+            command=self._on_play_level_selected,
         )
-        self.play_level_menu.pack(side="left", padx=(0, 4))
+        self.play_level_menu.pack(side="right", padx=(0, 4))
+
+        self.btn_takeback = ctk.CTkButton(
+            self,
+            text="Takeback",
+            height=22,
+            anchor="center",
+            font=ctk.CTkFont(size=9, weight="bold"),
+            fg_color="transparent",
+            hover_color=btn_hover,
+            text_color=btn_text_color,
+            text_color_disabled=text_secondary,
+            border_width=1,
+            border_color=button_border_color,
+            state="disabled",
+            command=self._takeback_play_mode,
+        )
+        self.btn_takeback.pack(fill="x", padx=4, pady=(0, 4))
 
         # --- ONLINE ACCOUNT QUICK CONTROLS ---
         self.account_panel = ctk.CTkFrame(self, fg_color="transparent")
@@ -216,9 +246,12 @@ class Sidebar(ctk.CTkFrame):
             height=22,
             anchor="center",
             font=ctk.CTkFont(size=9, weight="bold"),
-            fg_color=btn_initial,
+            fg_color="transparent",
             hover_color=btn_hover,
             text_color=btn_text_color,
+            text_color_disabled=text_secondary,
+            border_width=1,
+            border_color=button_border_color,
             command=lambda: self._trigger_platform_action("chess_com", action="last"),
         )
         self.btn_cc_user.pack(fill="x", pady=(0, 4))
@@ -231,9 +264,12 @@ class Sidebar(ctk.CTkFrame):
             height=22,
             anchor="center",
             font=ctk.CTkFont(size=9, weight="bold"),
-            fg_color=btn_initial,
+            fg_color="transparent",
             hover_color=btn_hover,
             text_color=btn_text_color,
+            text_color_disabled=text_secondary,
+            border_width=1,
+            border_color=button_border_color,
             command=lambda: self._trigger_platform_action("lichess", action="last"),
         )
         self.btn_lich_user.pack(fill="x", pady=(0, 6))
@@ -268,11 +304,21 @@ class Sidebar(ctk.CTkFrame):
             height=22,
             anchor="center",
             font=ctk.CTkFont(size=9, weight="bold"),
-            fg_color=btn_initial,
+            fg_color="transparent",
             hover_color=btn_hover,
             text_color=btn_text_color,
+            text_color_disabled=text_secondary,
+            border_width=1,
+            border_color=button_border_color,
             command=lambda: self._trigger_platform_action(self.active_platform, action="batch"),
         ).pack(fill="x", pady=(4, 0))
+
+    def _on_play_level_selected(self, _level):
+        selected_color = _theme_color("btn_initial", "bg_surface")
+        self.play_level_menu.configure(
+            fg_color=selected_color,
+            button_color=selected_color,
+        )
 
     def _toggle_play_mode(self):
         workspace = getattr(state, "workspace", None)
@@ -306,6 +352,17 @@ class Sidebar(ctk.CTkFrame):
             lambda: getattr(state, "workspace", None).start_play_mode()
             if hasattr(getattr(state, "workspace", None), "start_play_mode") else None,
         )
+
+    def _takeback_play_mode(self):
+        for workspace in (
+            getattr(state, "workspace", None),
+            getattr(state, "catalog_workspace", None),
+        ):
+            if getattr(workspace, "_play_active", False):
+                takeback = getattr(workspace, "_takeback_play_turn", None)
+                if callable(takeback):
+                    takeback()
+                return
 
     def _load_saved_accounts(self):
         """Loads saved usernames and settings from the local JSON config file."""
