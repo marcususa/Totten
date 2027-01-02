@@ -15,8 +15,27 @@ from gui.sidebar import set_status_message
 
 PLAY_LEVELS = tuple(range(1, 21))
 DEFAULT_PLAY_LEVEL = 10
-PLAY_WILD_CARD_TARGETS = (2.5, 1.5, 1.0)
+PLAY_WILD_CARD_TARGETS = (2.5, 2.0, 1.5, 1.0)
 PLAY_LOG_FILENAME = "play_game_log.txt"
+
+PLAY_LEVEL_CATALOG_RATING_BANDS = (
+    (1, 4, None, 1900),
+    (5, 8, 1900, 2100),
+    (9, 12, 2100, 2300),
+    (13, 16, 2300, 2500),
+    (17, 20, 2500, None),
+)
+PLAY_LEVEL_CATALOG_PROFILES = {
+    level: (min_rating, max_rating)
+    for first_level, last_level, min_rating, max_rating
+    in PLAY_LEVEL_CATALOG_RATING_BANDS
+    for level in range(first_level, last_level + 1)
+}
+PLAY_FOURTH_WILD_CARD_MOVE_WINDOWS = (
+    (9, 12, 30, 39),
+    (13, 16, 40, 49),
+    (17, 20, 50, 59),
+)
 
 PLAY_LEVEL_ERROR_SCHEDULES = (
     (1.5, None, 0.9, None, 1.5, None, 0.6, None, 1.0, None, 0.3, None),
@@ -47,7 +66,7 @@ def get_play_error_target(level, black_move_number, deviation_move_number):
 
 def is_play_wild_card_due(
     level, black_move_number, deviation_move_number, wild_cards_played=0,
-    good_moves_since_wild_card=0,
+    good_moves_since_wild_card=0, fourth_wild_card_move=None,
 ):
     """Returns whether a wild card is due at this Black move."""
     try:
@@ -57,13 +76,68 @@ def is_play_wild_card_due(
     if level not in PLAY_LEVELS or deviation_move_number is None:
         return False
     if wild_cards_played == 0:
-        first_move = 9 + ((level - 1) // 4)
+        first_move = 14 + ((level - 1) // 4)
         return black_move_number >= max(int(deviation_move_number), first_move)
     if wild_cards_played == 1:
         return good_moves_since_wild_card >= level
     if wild_cards_played == 2:
         return good_moves_since_wild_card >= level + 1
+    if wild_cards_played == 3:
+        if level <= 8:
+            return good_moves_since_wild_card >= level + 2
+        return (
+            fourth_wild_card_move is not None
+            and black_move_number >= fourth_wild_card_move
+        )
     return False
+
+
+def get_play_fourth_wild_card_move(level, rng=random):
+    """Returns a per-game move threshold for the fourth wild card, when used."""
+    try:
+        level = int(level)
+    except (TypeError, ValueError):
+        level = DEFAULT_PLAY_LEVEL
+    if level not in PLAY_LEVELS:
+        level = DEFAULT_PLAY_LEVEL
+    for first_level, last_level, first_move, last_move in (
+        PLAY_FOURTH_WILD_CARD_MOVE_WINDOWS
+    ):
+        if first_level <= level <= last_level:
+            return rng.choice(tuple(range(first_move, last_move + 1)))
+    return None
+
+
+def filter_play_catalog_games(games, level, fallback_to_all=True):
+    """Filters by average player rating, optionally falling back to the available pool."""
+    try:
+        level = int(level)
+    except (TypeError, ValueError):
+        level = DEFAULT_PLAY_LEVEL
+    if level not in PLAY_LEVELS:
+        level = DEFAULT_PLAY_LEVEL
+
+    min_rating, max_rating = PLAY_LEVEL_CATALOG_PROFILES[level]
+    games = list(games or [])
+    filtered = []
+    for entry in games:
+        game = _resolve_game(entry)
+        headers = getattr(game, "headers", {}) if game is not None else {}
+        ratings = []
+        for key in ("WhiteElo", "BlackElo"):
+            try:
+                ratings.append(float(headers.get(key, "")))
+            except (AttributeError, TypeError, ValueError):
+                continue
+        if not ratings:
+            continue
+        average_rating = sum(ratings) / len(ratings)
+        if min_rating is not None and average_rating < min_rating:
+            continue
+        if max_rating is not None and average_rating >= max_rating:
+            continue
+        filtered.append(entry)
+    return filtered or (games if fallback_to_all else [])
 
 
 def advance_play_error_schedule(schedule_index, error_target, category):
@@ -103,13 +177,17 @@ def find_catalog_reply(games, board, rng=random):
         return None
 
     matches = _matching_catalog_continuations(games, board)
-    matches_by_eco = {}
-    for eco, reply, _ in matches:
-        matches_by_eco.setdefault(eco, []).append(reply)
-    if not matches_by_eco:
+    matches_by_opening = {}
+    for _, reply, game in matches:
+        matches_by_opening.setdefault(_catalog_opening_key(game), []).append(reply)
+    if not matches_by_opening:
         return None
-    selected_eco = rng.choice(list(matches_by_eco))
-    return rng.choice(matches_by_eco[selected_eco])
+    selected_opening = rng.choice([
+        opening
+        for opening, replies in matches_by_opening.items()
+        for _ in replies
+    ])
+    return rng.choice(matches_by_opening[selected_opening])
 
 
 def find_catalog_continuation(games, board, rng=random, excluded_replies=()):
@@ -121,26 +199,43 @@ def find_catalog_continuation(games, board, rng=random, excluded_replies=()):
         reply.uci() if isinstance(reply, chess.Move) else str(reply)
         for reply in excluded_replies
     }
-    matches_by_eco = {}
+    matches_by_opening = {}
     for eco, reply, game in _matching_catalog_continuations(games, board):
         if reply.uci() in excluded:
             continue
-        matches_by_eco.setdefault(eco, []).append((reply, game))
-    if not matches_by_eco:
+        matches_by_opening.setdefault(_catalog_opening_key(game), []).append((reply, game))
+    if not matches_by_opening:
         return None, None
-    selected_eco = rng.choice(list(matches_by_eco))
-    return rng.choice(matches_by_eco[selected_eco])
+    selected_opening = rng.choice([
+        opening
+        for opening, continuations in matches_by_opening.items()
+        for _ in continuations
+    ])
+    return rng.choice(matches_by_opening[selected_opening])
 
 
 def find_catalog_game(games, board, rng=random):
     """Returns a random catalog game that continues the current position."""
-    matches_by_eco = {}
-    for eco, _, game in _matching_catalog_continuations(games, board):
-        matches_by_eco.setdefault(eco, []).append(game)
-    if not matches_by_eco:
+    matches_by_opening = {}
+    for _, _, game in _matching_catalog_continuations(games, board):
+        matches_by_opening.setdefault(_catalog_opening_key(game), []).append(game)
+    if not matches_by_opening:
         return None
-    selected_eco = rng.choice(list(matches_by_eco))
-    return rng.choice(matches_by_eco[selected_eco])
+    selected_opening = rng.choice([
+        opening
+        for opening, source_games in matches_by_opening.items()
+        for _ in source_games
+    ])
+    return rng.choice(matches_by_opening[selected_opening])
+
+
+def _catalog_opening_key(game):
+    headers = getattr(game, "headers", {})
+    opening = str(headers.get("Opening", "")).strip()
+    if opening and opening.casefold() != "unknown":
+        return opening.casefold()
+    eco = str(headers.get("ECO", "")).strip()
+    return eco or "unknown"
 
 
 def _matching_catalog_continuations(games, board):
@@ -493,6 +588,10 @@ class PlayModeMixin:
         )
         if should_load_more:
             additional_games = self._load_next_play_catalog_batch()
+            if hasattr(self, "_play_level"):
+                additional_games = filter_play_catalog_games(
+                    additional_games, self._play_level, fallback_to_all=False
+                )
             if additional_games:
                 self._play_games.extend(additional_games)
                 reply, source_game = find_catalog_continuation(
@@ -578,21 +677,26 @@ class PlayModeMixin:
         if getattr(self, "_engine_running", False) and hasattr(self, "stop_raw_engine_analysis"):
             self.stop_raw_engine_analysis()
 
-        self._play_games = games
+        self._play_level = self._get_selected_play_level()
+        self._play_games = filter_play_catalog_games(games, self._play_level)
         self._set_play_source_game_details(None)
         self._play_custom_position = custom_position
-        self._play_source_game = None if custom_position else find_catalog_game(games, chess.Board())
+        self._play_source_game = (
+            None if custom_position else find_catalog_game(self._play_games, chess.Board())
+        )
         if self._play_source_game is not None:
             self._set_play_source_game_details(self._play_source_game)
         self._play_active = True
         self._play_human_color = starting_board.turn if custom_position else chess.WHITE
-        self._play_level = self._get_selected_play_level()
         if not hasattr(self, "_play_recent_opening_replies"):
             self._play_recent_opening_replies = set()
         self._play_deviation_move = None
         self._play_schedule_index = 0
         self._play_wild_card_targets = random.sample(
             PLAY_WILD_CARD_TARGETS, len(PLAY_WILD_CARD_TARGETS)
+        )
+        self._play_fourth_wild_card_move = get_play_fourth_wild_card_move(
+            self._play_level
         )
         self._play_wild_cards_played = 0
         self._play_good_moves_since_wild_card = 0
@@ -737,6 +841,7 @@ class PlayModeMixin:
             self._play_deviation_move,
             self._play_wild_cards_played,
             self._play_good_moves_since_wild_card,
+            getattr(self, "_play_fourth_wild_card_move", None),
         )
         wild_card_targets = self._play_wild_card_targets if wild_card_due else ()
         self._play_generation += 1
