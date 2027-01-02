@@ -7,6 +7,8 @@ import tkinter as tk
 import customtkinter as ctk
 from PIL import Image, ImageTk
 import colorsys
+from core.constants import THEME
+from gui.bordered_option_menu import BorderedOptionMenu
 
 ROOT_DIR = Path(__file__).resolve().parent
 while ROOT_DIR != ROOT_DIR.parent:
@@ -88,8 +90,11 @@ class ThemeEditorWindow(ctk.CTkToplevel):
         top_bar = ctk.CTkFrame(inner_frame, fg_color="transparent")
         top_bar.pack(fill="x", pady=(0, 10))
 
-        self.hue_menu = ctk.CTkOptionMenu(
-            top_bar, values=self.hue_names,
+        menu_border_color = THEME.get("border_color", "#3f434a")
+        self.hue_menu = BorderedOptionMenu(
+            top_bar,
+            border_color=menu_border_color,
+            values=self.hue_names,
             variable=self.selected_hue_var,
             command=self.on_hue_selected,
             fg_color="#1e3a8a", button_color="#1e3a8a", button_hover_color="#172554",
@@ -98,8 +103,10 @@ class ThemeEditorWindow(ctk.CTkToplevel):
         )
         self.hue_menu.pack(side="left", padx=(0, 6), pady=0)
 
-        self.tier_menu = ctk.CTkOptionMenu(
-            top_bar, values=["Light", "Medium", "Dark"],
+        self.tier_menu = BorderedOptionMenu(
+            top_bar,
+            border_color=menu_border_color,
+            values=["Light", "Medium", "Dark"],
             variable=self.selected_tier_var,
             command=self.on_tier_selected,
             fg_color="#1e3a8a", button_color="#1e3a8a", button_hover_color="#172554",
@@ -186,6 +193,7 @@ class ThemeEditorWindow(ctk.CTkToplevel):
         self.spectrum_canvas.bind("<B1-Motion>", self.pick_color_from_spectrum)
 
         self.build_editor_grid(initial_hue)
+        self.update_dropdown_thumbnails(initial_hue, initial_tier)
 
 
 # Bind view and controller methods to ThemeEditorWindow

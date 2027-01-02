@@ -69,6 +69,7 @@ def on_hue_selected(self, new_hue):
     self.selected_hue_var.set(new_hue)
     self.last_selected_hue = new_hue
     self.build_editor_grid(new_hue)
+    self.update_dropdown_thumbnails(new_hue, self.selected_tier_var.get())
 
 
 def on_tier_selected(self, new_tier):
@@ -77,6 +78,7 @@ def on_tier_selected(self, new_tier):
     self.selected_tier_var.set(new_tier)
     self.last_selected_tier = new_tier
     self.build_editor_grid(current_hue)
+    self.update_dropdown_thumbnails(current_hue, new_tier)
 
 
 def sync_current_view_to_memory(self, target_hue=None):

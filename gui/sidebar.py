@@ -8,6 +8,7 @@ import customtkinter as ctk
 import gui.app_state as state
 import gui.calendar_workspace
 from core.constants import THEME
+from gui.bordered_option_menu import BorderedOptionMenu
 from gui.scrollbar_theme import ctk_textbox_scrollbar_options
 
 
@@ -199,12 +200,14 @@ class Sidebar(ctk.CTkFrame):
         self.btn_play.pack(side="left", fill="x", expand=True)
 
         self.play_level_var = ctk.StringVar(value="Level 1")
-        self.play_level_menu = ctk.CTkOptionMenu(
+        self.play_level_menu = BorderedOptionMenu(
             play_control_row,
+            border_color=button_border_color,
             values=[f"Level {level}" for level in range(1, 21)],
             variable=self.play_level_var,
             width=110,
             height=22,
+            corner_radius=0,
             font=ctk.CTkFont(size=9),
             fg_color=play_level_idle_color,
             button_color=play_level_idle_color,
@@ -315,7 +318,7 @@ class Sidebar(ctk.CTkFrame):
 
     def _on_play_level_selected(self, _level):
         selected_color = _theme_color("btn_initial", "bg_surface")
-        self.play_level_menu.configure(
+        self.play_level_menu.option_menu.configure(
             fg_color=selected_color,
             button_color=selected_color,
         )

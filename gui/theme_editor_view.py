@@ -69,10 +69,14 @@ def update_dropdown_thumbnails(self, hue_name, tier_name):
         or hue_bg
     )
     hue_text = _contrast_text_for_hex(hue_bg)
+    menu_border_color = (
+        normalize_hex_code(tier_palette.get("border_color")) or DARK_RING
+    )
 
     if hasattr(self, "hue_menu"):
         try:
-            self.hue_menu.configure(
+            self.hue_menu.configure(border_color=menu_border_color)
+            self.hue_menu.option_menu.configure(
                 fg_color=hue_bg,
                 button_color=hue_bg,
                 button_hover_color=hue_hover,
@@ -85,7 +89,8 @@ def update_dropdown_thumbnails(self, hue_name, tier_name):
     # Keep Light / Medium / Dark tier pull-down on a fixed color
     if hasattr(self, "tier_menu"):
         try:
-            self.tier_menu.configure(
+            self.tier_menu.configure(border_color=menu_border_color)
+            self.tier_menu.option_menu.configure(
                 fg_color="#1e3a8a",
                 button_color="#1e3a8a",
                 button_hover_color="#172554",

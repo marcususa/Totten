@@ -1,4 +1,6 @@
 import customtkinter as ctk
+from core.constants import THEME
+from gui.bordered_option_menu import BorderedOptionMenu
 from .theme_data import (
     get_active_theme_dict,
     list_board_assets,
@@ -296,8 +298,9 @@ def populate_variable_lists(window):
             text_color=TEXT_SECONDARY,
         ).grid(row=row_idx, column=0, sticky="w", padx=(2, 6), pady=2)
 
-        menu = ctk.CTkOptionMenu(
+        menu = BorderedOptionMenu(
             selectors_frame,
+            border_color=THEME.get("border_color", NEUTRAL_RING),
             values=values,
             variable=variable,
             font=("Arial", 10),
