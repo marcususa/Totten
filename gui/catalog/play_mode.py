@@ -706,6 +706,7 @@ class PlayModeMixin:
             chess.pgn.Game.from_board(starting_board)
             if custom_position else chess.pgn.Game()
         )
+        self._play_turn_history = []
         self._play_game.headers["Event"] = "Totten Play"
         self._play_game.headers["White"] = "User" if self._play_human_color == chess.WHITE else "Totten"
         self._play_game.headers["Black"] = "User" if self._play_human_color == chess.BLACK else "Totten"
@@ -724,6 +725,7 @@ class PlayModeMixin:
         self._render_game_pgn_tree(self._play_game)
         self._begin_play_log()
         self._set_play_button_text("Stop")
+        self._set_play_takeback_button_state()
         set_status_message("")
 
     def stop_play_mode(self):
@@ -742,6 +744,7 @@ class PlayModeMixin:
             popout_board.human_color = None
             popout_board.on_move_made = self._on_analysis_board_move
         self._set_play_button_text("Play")
+        self._set_play_takeback_button_state()
         set_status_message("")
 
     def _toggle_play_mode(self):
@@ -766,6 +769,83 @@ class PlayModeMixin:
                 button.configure(text=text)
         except Exception:
             pass
+
+    def _can_takeback_play_turn(self):
+        history = getattr(self, "_play_turn_history", ())
+        if (
+            not getattr(self, "_play_active", False)
+            or not history
+            or getattr(self, "board_node", None) is not getattr(self, "_play_node", None)
+        ):
+            return False
+        turn = history[-1]
+        user_node = turn.get("user_node")
+        start_node = turn.get("start_node")
+        return (
+            self._play_node.board().turn == getattr(self, "_play_human_color", chess.WHITE)
+            and self._play_node.parent is user_node
+            and user_node is not None
+            and user_node.parent is start_node
+        )
+
+    def _set_play_takeback_button_state(self):
+        try:
+            sidebar = getattr(state, "left_frame", None)
+            button = getattr(sidebar, "btn_takeback", None)
+            if button is not None and button.winfo_exists():
+                button.configure(
+                    state="normal" if self._can_takeback_play_turn() else "disabled"
+                )
+        except Exception:
+            pass
+
+    def _capture_play_turn_state(self):
+        return {
+            "deviation_move": getattr(self, "_play_deviation_move", None),
+            "schedule_index": getattr(self, "_play_schedule_index", 0),
+            "wild_card_targets": list(getattr(self, "_play_wild_card_targets", ())),
+            "wild_cards_played": getattr(self, "_play_wild_cards_played", 0),
+            "good_moves_since_wild_card": getattr(
+                self, "_play_good_moves_since_wild_card", 0
+            ),
+            "recent_opening_replies": set(
+                getattr(self, "_play_recent_opening_replies", set())
+            ),
+            "source_game": getattr(self, "_play_source_game", None),
+        }
+
+    def _takeback_play_turn(self):
+        if not self._can_takeback_play_turn():
+            return False
+
+        turn = self._play_turn_history[-1]
+        start_node = turn["start_node"]
+        user_node = turn["user_node"]
+        worker = getattr(self, "_play_worker", None)
+        if worker is not None:
+            worker.cancel = True
+        self._play_generation = getattr(self, "_play_generation", 0) + 1
+        self._play_worker = None
+
+        start_node.remove_variation(user_node)
+        self._play_turn_history.pop()
+        self._play_node = start_node
+        self.current_node = start_node
+        self.board_node = start_node
+        self.board_widget.set_board(start_node.board())
+        self._play_deviation_move = turn["deviation_move"]
+        self._play_schedule_index = turn["schedule_index"]
+        self._play_wild_card_targets = list(turn["wild_card_targets"])
+        self._play_wild_cards_played = turn["wild_cards_played"]
+        self._play_good_moves_since_wild_card = turn["good_moves_since_wild_card"]
+        self._play_recent_opening_replies = set(turn["recent_opening_replies"])
+        self._play_source_game = turn["source_game"]
+        self._set_play_source_game_details(self._play_source_game)
+        self._render_game_pgn_tree(self._play_game)
+        self._write_play_log("Takeback: removed the last player move and engine reply")
+        self._set_play_takeback_button_state()
+        set_status_message("")
+        return True
 
     def _set_play_source_game_details(self, game):
         widget = getattr(self, "pgn_data_text", None)
@@ -805,8 +885,15 @@ class PlayModeMixin:
             return
 
         move = board.peek()
+        turn = self._capture_play_turn_state()
+        turn["start_node"] = self._play_node
         if not self._append_play_move(move, log_note="User move"):
             return
+        turn["user_node"] = self._play_node
+        if not hasattr(self, "_play_turn_history"):
+            self._play_turn_history = []
+        self._play_turn_history.append(turn)
+        self._set_play_takeback_button_state()
         if board.is_game_over():
             self._finish_play_game(board)
             return
@@ -873,6 +960,7 @@ class PlayModeMixin:
             self.board_node = self._play_node
             self.board_widget.set_board(self._play_node.board())
         self._render_game_pgn_tree(self._play_game)
+        self._set_play_takeback_button_state()
         return True
 
     def _finish_play_engine_move(self, worker, move, category, loss, error):
